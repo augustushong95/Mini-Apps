@@ -21,13 +21,17 @@ final class TestRig {
     /// The simulated AirPods' clock (Core Motion timestamps).
     private(set) var sampleTime: TimeInterval = 10_000
 
-    init(onboarded: Bool = true, configure: (inout SavedState) -> Void = { _ in }) {
+    /// - Parameter motion: A hub over fake headphones, to test the real
+    ///   AirPods path; by default, a hub that only takes simulated samples.
+    init(onboarded: Bool = true, motion: MotionHub? = nil, configure: (inout SavedState) -> Void = { _ in }) {
         folder = FileManager.default.temporaryDirectory.appending(path: "PosturePetTests-\(UUID().uuidString)")
         suiteName = "PosturePetTests-\(UUID().uuidString)"
         preferences = Preferences(defaults: UserDefaults(suiteName: suiteName)!)
         // Never "late" during a test unless the test says so (late only 03:59–04:00).
         preferences.windDownMinutes = 3 * 60 + 59
-        motion = MotionHub(streamingEnabled: false)
+        // Tests run silently: no game or chime sounds through the speakers.
+        preferences.soundsEnabled = false
+        self.motion = motion ?? MotionHub(streamingEnabled: false)
 
         let store = StateStore(folder: folder)
         store.update { state in

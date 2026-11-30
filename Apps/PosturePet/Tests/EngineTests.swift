@@ -244,9 +244,9 @@ struct EngineTests {
         defer { rig.cleanUp() }
         rig.engine.tick()
         let hour = Calendar.current.component(.hour, from: .now)
-        #expect(PetLines.pool(for: .happy, hour: hour).contains(rig.engine.line))
+        #expect(PetLines.pool(for: .happy, rung: rig.engine.feeling, hour: hour).contains(rig.engine.line))
         rig.engine.debugAddSitting(minutes: 51)
-        #expect(PetLines.pool(for: .tired, hour: hour).contains(rig.engine.line), "A stiff line once stiff")
+        #expect(PetLines.pool(for: .tired, rung: rig.engine.feeling, hour: hour).contains(rig.engine.line), "A stiff line once stiff")
     }
 
     @Test func slumpingAndSittingBackUpGetReactions() {
@@ -256,7 +256,7 @@ struct EngineTests {
         rig.hold(pitch: -26, seconds: 130)
         #expect(acts(for: .slumpStarted).contains(rig.engine.reaction?.act ?? .roll))
         rig.hold(pitch: 0, seconds: 8)
-        #expect(acts(for: .satUp).contains(rig.engine.reaction?.act ?? .roll))
+        #expect(acts(for: .relieved(.mild)).contains(rig.engine.reaction?.act ?? .roll))
     }
 
     @Test func airPodsComingAndGoingGetReactions() {

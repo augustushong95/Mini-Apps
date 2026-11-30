@@ -135,7 +135,7 @@ private struct WelcomeStep: View {
             StepHeader(
                 symbol: "eye.slash.fill",
                 title: "Cover secrets before you share",
-                text: "Take screenshots as usual. Within a second, keys, passwords, personal details and internal addresses are covered with solid boxes, ready to paste into Slack, Jira or email."
+                text: "Take screenshots as usual. Within a second, keys, passwords, personal details and internal addresses are covered, ready to paste into Slack, Jira or email. Choose solid boxes, blur, mosaic or patchwork."
             )
             HStack(spacing: 10) {
                 Image(systemName: "lock.shield.fill").foregroundStyle(.green)

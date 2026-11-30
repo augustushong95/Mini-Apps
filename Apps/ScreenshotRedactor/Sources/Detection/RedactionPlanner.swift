@@ -73,7 +73,7 @@ nonisolated struct RedactionPlanner {
         } else {
             rect = BoxGeometry.finalize(rect, padding: padding, imageSize: imageSize)
         }
-        return RedactionBox(rect: rect, label: match.label, category: match.category, detector: match.detector, source: .detected)
+        return RedactionBox(rect: rect, label: match.label, category: match.category, detector: match.detector, source: .detected, lineHeight: line.height)
     }
 
     /// The match's extent: whole words from Vision, and for a word the
@@ -256,7 +256,7 @@ nonisolated struct RedactionPlanner {
                 next += 1
             }
             let rect = BoxGeometry.finalize(block, padding: BoxGeometry.textPadding(lineHeight: header.height), imageSize: imageSize)
-            boxes.append(RedactionBox(rect: rect, label: "Private key", category: .secret, detector: .privateKeys, source: .detected))
+            boxes.append(RedactionBox(rect: rect, label: "Private key", category: .secret, detector: .privateKeys, source: .detected, lineHeight: header.height))
             index = max(index + 1, next)
         }
         return boxes
@@ -279,7 +279,8 @@ nonisolated struct RedactionPlanner {
                     let winner = outranks(other, merged) ? other : merged
                     merged = RedactionBox(
                         id: winner.id, rect: other.rect.union(merged.rect), label: winner.label,
-                        category: winner.category, detector: winner.detector, source: .detected
+                        category: winner.category, detector: winner.detector, source: .detected,
+                        lineHeight: winner.lineHeight ?? other.lineHeight ?? merged.lineHeight
                     )
                     changed = true
                 }

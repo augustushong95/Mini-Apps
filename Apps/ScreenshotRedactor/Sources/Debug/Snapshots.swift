@@ -28,6 +28,17 @@ enum Snapshots {
         if let redacted = ready.rendered, let png = RedactionRenderer.pngData(redacted, dpi: 144) {
             DebugFiles.write(png, to: "Snapshots/sample-redacted.png")
         }
+        for cover in CoverStyle.allCases {
+            for (fixture, dark) in [(SampleScreenshot.Fixture.terminal, false), (.codeEditor, true)] {
+                let shot = SampleScreenshot.render(fixture, style: .init(dark: dark, font: .sfMono, pointSize: 13, scale: 2))
+                let result = try? await RedactionScanner.scan(shot.image, dpi: 144, settings: DetectionSettings(), includeCustomRules: false)
+                let style = RenderStyle(cover: cover, color: .black, showsLabels: cover == .patchwork)
+                if let image = RedactionRenderer.render(shot.image, boxes: result?.boxes ?? [], style: style, scale: 2),
+                   let png = RedactionRenderer.pngData(image, dpi: 144) {
+                    DebugFiles.write(png, to: "Snapshots/style-\(cover.rawValue)-\(fixture.rawValue).png")
+                }
+            }
+        }
 
         // Preview card states.
         func card(_ documents: [RedactionDocument], flash: PreviewModel.Flash? = nil, allowance: DailyAllowance = allowance) -> some View {

@@ -45,13 +45,45 @@ struct PanelActions {
     var quit: () -> Void
 }
 
+/// How tall each tab's content wants to be, measured where the content is.
+private enum PanelContentHeightKey: PreferenceKey {
+    static let defaultValue: [PanelTab: CGFloat] = [:]
+    static func reduce(value: inout [PanelTab: CGFloat], nextValue: () -> [PanelTab: CGFloat]) {
+        value.merge(nextValue()) { _, new in new }
+    }
+}
+
+extension View {
+    /// Reports this view's height as the content height of `tab`, so the
+    /// panel can size itself to what the tab actually shows.
+    func measuresPanelContent(for tab: PanelTab) -> some View {
+        background(
+            GeometryReader { proxy in
+                Color.clear.preference(key: PanelContentHeightKey.self, value: [tab: proxy.size.height])
+            }
+        )
+    }
+}
+
 struct PanelRootView: View {
     let engine: PetEngine
     let pro: ProStore
     @Bindable var router: PanelRouter
     let actions: PanelActions
+    /// Called after the panel's ideal height changed, so the window can follow.
+    var onResize: (() -> Void)?
 
     static let size = NSSize(width: 360, height: 536)
+    /// Content area limits: never cramped, never taller than the classic panel.
+    private static let minContentHeight: CGFloat = 220
+    private static let tabBarHeight: CGFloat = 57
+
+    @State private var contentHeights: [PanelTab: CGFloat] = [:]
+
+    private var contentHeight: CGFloat {
+        let measured = contentHeights[router.tab] ?? Self.size.height - Self.tabBarHeight
+        return min(Self.size.height - Self.tabBarHeight, max(Self.minContentHeight, measured))
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -71,13 +103,22 @@ struct PanelRootView: View {
                         .transition(.opacity)
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .frame(maxWidth: .infinity)
+            .frame(height: contentHeight, alignment: .top)
+            .animation(Theme.Motion.quick, value: contentHeight)
             .animation(Theme.Motion.quick, value: router.tab)
 
             TabBar(selection: $router.tab)
         }
-        .frame(width: Self.size.width, height: Self.size.height)
+        .frame(width: Self.size.width)
         .background(PanelBackground())
+        .onPreferenceChange(PanelContentHeightKey.self) { heights in
+            contentHeights.merge(heights) { _, new in new }
+        }
+        .onChange(of: contentHeight) {
+            // After the layout pass, so the window reads the settled size.
+            DispatchQueue.main.async { onResize?() }
+        }
         .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.panel, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: Theme.Radius.panel, style: .continuous)

@@ -85,7 +85,7 @@ final class AppModel {
 
         engine.onPoseChange = { [unowned self] pose, due in
             updateIcon()
-            desktopPet.apply(pose, mood: engine.mood)
+            desktopPet.apply(pose, mood: engine.mood, rung: engine.feeling)
         }
         scheduleIconLife()
         engine.onNudge = { [unowned self] kind in showBubble(kind) }
@@ -186,10 +186,17 @@ final class AppModel {
             recenter: { [unowned self] in recenter() },
             quit: { NSApp.terminate(nil) }
         )
+        // The view reports size changes before the controller exists, so the
+        // call goes through a bridge the controller fills in (weakly) after.
+        let resizeBridge = PanelResizeBridge()
         let controller = PanelController(
             size: PanelRootView.size,
-            content: PanelRootView(engine: engine, pro: pro, router: router, actions: actions)
+            content: PanelRootView(
+                engine: engine, pro: pro, router: router, actions: actions,
+                onResize: { resizeBridge.resize?() }
+            )
         )
+        resizeBridge.resize = { [weak controller] in controller?.resizeToFit() }
         controller.onClose = { [unowned self] in
             router.showsPaywall = false
             updateBusy()
@@ -422,4 +429,10 @@ final class AppModel {
         showOnboarding()
     }
     #endif
+}
+
+/// Lets `PanelRootView` report size changes before its `PanelController`
+/// exists; the controller fills in `resize` (weakly) once created.
+private final class PanelResizeBridge {
+    var resize: (() -> Void)?
 }

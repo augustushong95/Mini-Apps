@@ -16,6 +16,7 @@ struct HomeView: View {
             }
         }
         .padding(14)
+        .measuresPanelContent(for: .home)
     }
 
     private var postureTile: some View {
@@ -44,10 +45,13 @@ struct HabitatCard: View {
     let engine: PetEngine
     let actions: PanelActions
 
+    /// The name sits on the sky, which is dark at night and in dark mode.
+    @Environment(\.colorScheme) private var colorScheme
+
     var body: some View {
         HabitatView(isNight: engine.isLate) {
             ZStack(alignment: .top) {
-                PetView(pose: engine.pose, reaction: engine.reaction, mood: engine.mood)
+                PetView(pose: engine.pose, reaction: engine.reaction, mood: engine.mood, rung: engine.feeling)
                     .frame(width: 168, height: 168)
                     .frame(maxHeight: .infinity, alignment: .bottom)
                     .offset(y: 14)
@@ -63,7 +67,7 @@ struct HabitatCard: View {
                             .font(.petCaption)
                             .opacity(0.7)
                     }
-                    .foregroundStyle(engine.isLate ? Color.white : Color(Palette.ink))
+                    .foregroundStyle(engine.isLate || colorScheme == .dark ? Color.white : Color(Palette.ink))
                     Spacer()
                     HStack(spacing: 6) {
                         StatusIcons(engine: engine, actions: actions)
@@ -190,7 +194,10 @@ struct BreakCard: View {
                     Button("I took a break", action: actions.tookBreak)
                 } label: {
                     Image(systemName: "ellipsis")
-                        .frame(width: 22, height: 22)
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 24, height: 24)
+                        .background(.thinMaterial, in: Circle())
                 }
                 .menuStyle(.borderlessButton)
                 .menuIndicator(.hidden)
@@ -200,7 +207,7 @@ struct BreakCard: View {
             Button(action: actions.playSuggested) {
                 Label("Play", systemImage: "play.fill")
             }
-            .buttonStyle(.pill(breaks.phase == .due ? .prominent : .soft, tint: breaks.phase == .due ? Color(Palette.coral) : Theme.accent))
+            .buttonStyle(.pill(breaks.phase == .due ? .prominent : .soft))
         }
         .card()
         .help("Sitting for \(Duration.seconds(engine.breaks.sittingSeconds).compact)")

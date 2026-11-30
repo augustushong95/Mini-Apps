@@ -92,6 +92,7 @@ struct SettingsView: View {
                 }
             }
             .padding(14)
+            .measuresPanelContent(for: .settings)
         }
         .scrollIndicators(.never)
         .onAppear { name = engine.pet.name }
@@ -131,6 +132,15 @@ struct SettingsView: View {
                 .disabled(!settings.desktopPetEnabled)
             }
             .help("Hide the desktop \(engine.pet.name) during calls, full-screen apps and Quiet")
+            SettingsRow("face.smiling", "Gentle expressions") {
+                Toggle("Gentle expressions", isOn: Binding(
+                    get: { settings.gentleExpressions },
+                    set: { settings.gentleExpressions = $0; engine.tick() }
+                ))
+                .labelsHidden()
+                .toggleStyle(.petSwitch)
+            }
+            .help("\(engine.pet.name)'s distress stops short of streaming tears and wailing")
             SettingsRow("speaker.wave.2.fill", "Game sounds") {
                 Toggle("Game sounds", isOn: Binding(
                     get: { settings.soundsEnabled },
@@ -157,7 +167,7 @@ struct SettingsView: View {
                         Button("Unlock") {
                             withAnimation(Theme.Motion.quick) { router.showsPaywall = true }
                         }
-                        .buttonStyle(.pill(.soft, tint: Color(Palette.coral)))
+                        .buttonStyle(.pill(.soft))
                     }
                 }
             }

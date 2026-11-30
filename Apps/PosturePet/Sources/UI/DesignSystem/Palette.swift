@@ -24,6 +24,62 @@ enum Palette {
     static let gold = NSColor(hex: 0xFFC94D)
     static let goldDark = NSColor(hex: 0xE5A22A)
     static let thermometerBulb = NSColor(hex: 0xFF6B6B)
+    static let thermometerStick = NSColor(hex: 0xD9CFC8)
+    static let crownJewel = NSColor(hex: 0xFF7D6E)
+    static let tongue = NSColor(hex: 0xFF8C96)
+    static let teeth = NSColor(hex: 0xFFFCF8)
+
+    // Feelings
+    /// Blue-grey: how sadness tints Mochi.
+    static let mochiGloomTop = NSColor(hex: 0xEEF1F8)
+    static let mochiGloomBottom = NSColor(hex: 0xCFD6E6)
+    /// Warm and rosy: how joy tints Mochi.
+    static let mochiFlushTop = NSColor(hex: 0xFFF4EC)
+    static let mochiFlushBottom = NSColor(hex: 0xFFD3C2)
+    /// Cheeks when crying hard.
+    static let blushCrying = NSColor(hex: 0xFF5C7A)
+    static let tear = NSColor(hex: 0x8FD3FF)
+    static let tearDeep = NSColor(hex: 0x5DB7F0)
+    static let puddle = NSColor(hex: 0x8FD3FF, alpha: 0.55)
+    static let pain = NSColor(hex: 0xFF5A5A)
+    static let rainCloud = NSColor(hex: 0x9AA6BC)
+    static let rainCloudDark = NSColor(hex: 0x7E8AA3)
+    static let rain = NSColor(hex: 0x7DBDF2)
+    static let glow = NSColor(hex: 0xFFD66B)
+    static let heartEye = NSColor(hex: 0xFF4F7B)
+
+    // Effects
+    static let fxHeart = NSColor(hex: 0xFF6F91)
+    static let fxDreamy = NSColor(hex: 0x8E86E8)
+    static let fxExclaim = NSColor(hex: 0xFF7D6E)
+    static let fxPuff = NSColor(hex: 0xF4F1EE, alpha: 0.95)
+    static let fxPuffEdge = NSColor(hex: 0xE3DDD7)
+
+    /// Mochi's body colours (top glow, bottom base) for a pose's tints:
+    /// sick pallor, sad gloom, joyful flush.
+    static func body(paleness: Double, gloom: Double, flush: Double) -> (top: NSColor, bottom: NSColor) {
+        var top = mochiTop.mixed(with: mochiPaleTop, CGFloat(clampUnit(paleness)))
+        var bottom = mochiBottom.mixed(with: mochiPaleBottom, CGFloat(clampUnit(paleness)))
+        if gloom > 0 {
+            top = top.mixed(with: mochiGloomTop, CGFloat(clampUnit(gloom)))
+            bottom = bottom.mixed(with: mochiGloomBottom, CGFloat(clampUnit(gloom)))
+        }
+        if flush > 0 {
+            top = top.mixed(with: mochiFlushTop, CGFloat(clampUnit(flush)))
+            bottom = bottom.mixed(with: mochiFlushBottom, CGFloat(clampUnit(flush)))
+        }
+        return (top, bottom)
+    }
+
+    /// Cheek colour: deepens toward crimson when crying hard.
+    static func blush(tears: Double) -> NSColor {
+        let amount = max(0, tears - PetPose.tearsFall) / (1 - PetPose.tearsFall)
+        return amount > 0 ? blush.mixed(with: blushCrying, CGFloat(amount)) : blush
+    }
+
+    private static func clampUnit(_ value: Double) -> Double {
+        min(1, max(0, value))
+    }
 
     // MARK: UI
 

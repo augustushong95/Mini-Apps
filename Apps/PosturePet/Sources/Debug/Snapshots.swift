@@ -289,7 +289,9 @@ enum Snapshots {
     // MARK: SwiftUI screens
 
     /// Renders the real SwiftUI screens against a throwaway state folder.
-    private static func renderUI() {
+    /// A Mochi with a believable week behind it, for UI renders.
+    private static func makeDemoWorld() -> (engine: PetEngine, pro: ProStore, router: PanelRouter,
+                                            actions: PanelActions, preferences: Preferences, folder: URL) {
         let folder = FileManager.default.temporaryDirectory.appending(path: "PosturePetSnapshots-\(UUID().uuidString)")
         let store = StateStore(folder: folder)
         store.update { state in
@@ -326,6 +328,11 @@ enum Snapshots {
         let pro = ProStore(productID: ProductIDs.pro)
         let router = PanelRouter()
         let actions = PanelActions(play: { _ in }, playSuggested: {}, snooze: {}, tookBreak: {}, recenter: {}, quit: {})
+        return (engine, pro, router, actions, preferences, folder)
+    }
+
+    private static func renderUI() {
+        let (engine, pro, router, actions, preferences, folder) = makeDemoWorld()
         let panel = PanelRootView(engine: engine, pro: pro, router: router, actions: actions)
 
         for appearance in [NSAppearance.Name.aqua, .darkAqua] {
@@ -391,6 +398,48 @@ enum Snapshots {
         }
     }
 
+    // MARK: App Store screenshots
+
+    /// Marketing screenshots at 1440×900 (rendered at 2×, so 2880×1800 PNGs):
+    /// `-RenderAppStoreShots YES`. The copy stays honest: no medical claims,
+    /// and head tracking is mentioned with the AirPods it needs.
+    static func renderAppStoreShots() {
+        struct Shot {
+            let tab: PanelTab
+            let name: String
+            let headline: String
+            let subhead: String
+            /// Extra sitting time, for the break-due scene.
+            var extraSitting: Double = 0
+        }
+        let shots: [Shot] = [
+            Shot(tab: .home, name: "appstore-1-hero.png",
+                 headline: "A tiny friend for your posture.",
+                 subhead: "Mochi mirrors how you sit, nudges you to move, and grows as your week goes well."),
+            Shot(tab: .home, name: "appstore-2-nudge.png",
+                 headline: "Breaks that actually happen.",
+                 subhead: "A gentle nudge when you slouch or sit too long — never during a call or a full-screen app.",
+                 extraSitting: 30),
+            Shot(tab: .today, name: "appstore-3-today.png",
+                 headline: "Small habits, visible growth.",
+                 subhead: "Posture, breaks and streaks for today, and a pet that blooms with a good week."),
+            Shot(tab: .arcade, name: "appstore-4-arcade.png",
+                 headline: "Neck games, steered by your head.",
+                 subhead: "Turn a break into a minute of play — with AirPods motion or the arrow keys."),
+        ]
+        for shot in shots {
+            let (engine, pro, router, actions, _, _) = makeDemoWorld()
+            if shot.extraSitting > 0 {
+                engine.debugAddSitting(minutes: shot.extraSitting)
+            }
+            router.tab = shot.tab
+            let panel = PanelRootView(engine: engine, pro: pro, router: router, actions: actions)
+            let canvas = AppStoreShotCanvas(headline: shot.headline, subhead: shot.subhead) { panel }
+            render(canvas, size: NSSize(width: 1440, height: 900), name: shot.name, appearance: .aqua)
+        }
+    }
+
+
     /// Lays a SwiftUI view out in an offscreen window, lets it settle, and
     /// renders its layers over a plain background (vibrancy can't be captured).
     private static func render<V: View>(_ view: V, size: NSSize, name: String, appearance: NSAppearance.Name) {
@@ -438,11 +487,13 @@ enum Snapshots {
         window.orderOut(nil)
     }
 
-    private static func gallery(_ poses: [PetPose], cell: CGFloat = 220, name: String, background: NSColor) {
+    private static func gallery(_ poses: [PetPose], cell: CGFloat = 220, columns: Int? = nil, name: String, background: NSColor) {
         // Outside a window AppKit doesn't attach subview layers to their
         // parent, so the gallery composes the pet layers itself.
+        let columns = columns ?? poses.count
+        let rows = Int((Double(poses.count) / Double(columns)).rounded(.up))
         let root = CALayer()
-        root.frame = CGRect(x: 0, y: 0, width: cell * CGFloat(poses.count), height: cell)
+        root.frame = CGRect(x: 0, y: 0, width: cell * CGFloat(columns), height: cell * CGFloat(rows))
         root.backgroundColor = background.cgColor
         var views: [PetLayerView] = []
         for (index, pose) in poses.enumerated() {
@@ -450,7 +501,9 @@ enum Snapshots {
             view.idleAnimationsEnabled = false
             view.apply(pose, animated: false)
             if let layer = view.layer {
-                layer.frame = CGRect(x: CGFloat(index) * cell, y: 0, width: cell, height: cell)
+                let column = index % columns
+                let row = index / columns
+                layer.frame = CGRect(x: CGFloat(column) * cell, y: CGFloat(rows - 1 - row) * cell, width: cell, height: cell)
                 root.addSublayer(layer)
             }
             views.append(view)
@@ -463,6 +516,13 @@ enum Snapshots {
         let poses = PetMood.allCases.map { $0.pose(stage: .sprout, posture: nil) }
         gallery(poses, name: "moods-light.png", background: NSColor(hex: 0xFFF6EA))
         gallery(poses, name: "moods-dark.png", background: NSColor(hex: 0x24262B))
+
+        // Every feeling: rows are moods, columns mild → strong → intense.
+        let matrix = PetMood.allCases.flatMap { mood in
+            Rung.allCases.map { mood.pose(stage: .sprout, posture: nil, rung: $0) }
+        }
+        gallery(matrix, columns: 3, name: "feelings-light.png", background: NSColor(hex: 0xFFF6EA))
+        gallery(matrix, columns: 3, name: "feelings-dark.png", background: NSColor(hex: 0x24262B))
     }
 
     private static func renderStages() {
@@ -522,6 +582,43 @@ enum Snapshots {
            let png = rep.representation(using: .png, properties: [:]) {
             DebugFiles.write(png, to: "menubar-icons.png")
         }
+    }
+}
+
+/// One App Store screenshot: the headline on the left, the live panel
+/// floating on the right, over the habitat's sky.
+private struct AppStoreShotCanvas<Panel: View>: View {
+    let headline: String
+    let subhead: String
+    @ViewBuilder let panel: Panel
+
+    var body: some View {
+        HStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 20) {
+                Text(headline)
+                    .font(.rounded(62, .bold))
+                    .foregroundStyle(Color(Palette.ink))
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(subhead)
+                    .font(.rounded(27))
+                    .foregroundStyle(Color(Palette.ink).opacity(0.62))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(width: 610, alignment: .leading)
+            .padding(.leading, 96)
+            Spacer(minLength: 0)
+            panel
+                .scaleEffect(1.12)
+                .shadow(color: .black.opacity(0.16), radius: 34, y: 18)
+                .padding(.trailing, 110)
+        }
+        .frame(width: 1440, height: 900)
+        .background(
+            LinearGradient(
+                colors: [Color(Palette.daySkyTop), Color(Palette.daySkyBottom)],
+                startPoint: .top, endPoint: .bottom
+            )
+        )
     }
 }
 #endif

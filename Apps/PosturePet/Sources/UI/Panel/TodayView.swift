@@ -24,6 +24,7 @@ struct TodayView: View {
                 historyCard
             }
             .padding(14)
+            .measuresPanelContent(for: .today)
         }
         .scrollIndicators(.never)
     }
@@ -32,7 +33,7 @@ struct TodayView: View {
         let record = engine.today
         return HStack(spacing: Theme.Space.l) {
             ZStack {
-                ProgressRing(progress: Double(engine.happiness) / 100, tint: Color(Palette.coral), lineWidth: 10)
+                ProgressRing(progress: Double(engine.happiness) / 100, tint: Theme.accent, lineWidth: 10)
                 VStack(spacing: 0) {
                     Text("\(engine.happiness)")
                         .font(.rounded(28, .bold))
@@ -131,6 +132,15 @@ struct TodayView: View {
                         withAnimation(Theme.Motion.quick) { router.showsPaywall = true }
                     }
                 }
+                if !pro.isPro {
+                    Button {
+                        withAnimation(Theme.Motion.quick) { router.showsPaywall = true }
+                    } label: {
+                        LockBadge()
+                    }
+                    .buttonStyle(PressableStyle())
+                    .help("30-day history is a Pro feature")
+                }
             }
 
             Chart(points) { point in
@@ -138,7 +148,7 @@ struct TodayView: View {
                     x: .value("Day", point.date, unit: .day),
                     y: .value("Happiness", point.happiness)
                 )
-                .foregroundStyle(point.isToday || point.day == hovered ? Color(Palette.coral) : Color(Palette.coral).opacity(0.45))
+                .foregroundStyle(point.isToday || point.day == hovered ? Theme.accent : Theme.accent.opacity(0.35))
                 .clipShape(RoundedRectangle(cornerRadius: range == .week ? 5 : 2, style: .continuous))
                 .annotation(position: .top, spacing: 4) {
                     if point.day == hovered {

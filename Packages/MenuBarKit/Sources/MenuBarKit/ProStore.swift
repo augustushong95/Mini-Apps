@@ -25,6 +25,11 @@ public final class ProStore {
     /// Refreshes can overlap (a StoreKit update arrives while one is running);
     /// only the most recently started one may apply its result.
     @ObservationIgnored private var refreshGeneration = 0
+    /// What the updates stream says about owned products this launch, keyed
+    /// by product id. `Transaction.currentEntitlements` can lag behind
+    /// `Transaction.updates` (a purchase just made, Apple's local test
+    /// environment), so both count.
+    @ObservationIgnored private var ownedFromUpdates: Set<String> = []
 
     /// - Parameters:
     ///   - productID: the non-consumable's product identifier.
@@ -37,11 +42,28 @@ public final class ProStore {
         debugPro = debugDefaults.bool(forKey: "DebugPro")
         #endif
         updates = Task { [weak self] in
-            for await result in Transaction.updates {
-                if case .verified(let transaction) = result {
-                    await transaction.finish()
+            // Some environments close `Transaction.updates` once the queue is
+            // drained instead of leaving it open for new transactions. Keep
+            // iterating so a purchase made just before listening started is
+            // still picked up.
+            while !Task.isCancelled {
+                guard let self else { break }
+                var sawAny = false
+                for await result in Transaction.updates {
+                    sawAny = true
+                    if case .verified(let transaction) = result {
+                        if transaction.revocationDate == nil {
+                            self.ownedFromUpdates.insert(transaction.productID)
+                        } else {
+                            self.ownedFromUpdates.remove(transaction.productID)
+                        }
+                        await transaction.finish()
+                    }
+                    await self.refresh()
                 }
-                await self?.refresh()
+                if !sawAny {
+                    try? await Task.sleep(for: .milliseconds(200))
+                }
             }
         }
         Task { [weak self] in
@@ -65,14 +87,19 @@ public final class ProStore {
     public func refresh() async {
         refreshGeneration += 1
         let generation = refreshGeneration
-        var owned = false
+        var hasLive = false
+        var hasRevoked = false
         for await result in Transaction.currentEntitlements {
-            if case .verified(let transaction) = result,
-               transaction.productID == productID,
-               transaction.revocationDate == nil {
-                owned = true
+            if case .verified(let transaction) = result, transaction.productID == productID {
+                if transaction.revocationDate == nil {
+                    hasLive = true
+                } else {
+                    hasRevoked = true
+                }
             }
         }
+        if hasRevoked { ownedFromUpdates.remove(productID) }
+        var owned = hasLive || ownedFromUpdates.contains(productID)
         #if DEBUG
         owned = owned || debugPro
         #endif

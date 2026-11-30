@@ -37,6 +37,28 @@ final class SensorLabRecorder {
         case idle, neutral, down, right, done
     }
 
+    /// Whether a head movement moved the app's angle the expected way.
+    enum AxisCheck: Equatable {
+        case confirmed, flipped, tooSmall
+
+        /// `change` is how far the angle moved in the expected direction, in degrees.
+        init(change: Double) {
+            if abs(change) < 5 {
+                self = .tooSmall
+            } else {
+                self = change > 0 ? .confirmed : .flipped
+            }
+        }
+
+        var label: String {
+            switch self {
+            case .confirmed: "OK"
+            case .flipped: "FLIPPED"
+            case .tooSmall: "move more"
+            }
+        }
+    }
+
     let hub: MotionHub
 
     private(set) var isRecording = false
@@ -57,8 +79,8 @@ final class SensorLabRecorder {
     private(set) var sawLockNotification = false
 
     private(set) var signStep: SignStep = .idle
-    private(set) var pitchDownSign: Double?
-    private(set) var rollRightSign: Double?
+    private(set) var pitchCheck: AxisCheck?
+    private(set) var rollCheck: AxisCheck?
 
     var holdsActivity = false {
         didSet { updateActivityAssertion() }
@@ -71,7 +93,7 @@ final class SensorLabRecorder {
     @ObservationIgnored private var recentSampleTimes: [Date] = []
     @ObservationIgnored private var lastLiveUpdate = Date.distantPast
     @ObservationIgnored private var latestSample: HeadSample?
-    @ObservationIgnored private var neutralGravity: SIMD3<Double>?
+    @ObservationIgnored private var neutralSample: HeadSample?
     @ObservationIgnored private var activity: NSObjectProtocol?
     @ObservationIgnored private var tick = 0
 
@@ -265,8 +287,8 @@ final class SensorLabRecorder {
 
     // MARK: Sign check
 
-    /// Walks neutral → look down → tilt right, capturing gravity at each step
-    /// to confirm which way pitch and roll go.
+    /// Walks neutral → look down → tilt right, confirming that the app's
+    /// pitch drops when looking down and its roll rises when tilting right.
     func advanceSignCheck() {
         guard let sample = latestSample else {
             record("Sign check needs live motion")
@@ -276,22 +298,20 @@ final class SensorLabRecorder {
         case .idle, .done:
             signStep = .neutral
         case .neutral:
-            neutralGravity = sample.gravity
+            neutralSample = sample
             signStep = .down
         case .down:
-            if let neutral = neutralGravity {
-                let neutralPitch = degrees(atan2(neutral.y, -neutral.z))
-                let downPitch = degrees(atan2(sample.gravity.y, -sample.gravity.z))
-                pitchDownSign = downPitch < neutralPitch ? 1 : -1
-                record("Sign check: raw pitch neutral \(Int(neutralPitch))°, down \(Int(downPitch))° → pitchSign \(pitchDownSign ?? 0)")
+            if let neutral = neutralSample {
+                let check = AxisCheck(change: neutral.gravityPitch - sample.gravityPitch)
+                pitchCheck = check
+                record("Sign check: pitch \(Int(neutral.gravityPitch))° → \(Int(sample.gravityPitch))° looking down: \(check.label)")
             }
             signStep = .right
         case .right:
-            if let neutral = neutralGravity {
-                let neutralRoll = degrees(atan2(neutral.x, -neutral.z))
-                let rightRoll = degrees(atan2(sample.gravity.x, -sample.gravity.z))
-                rollRightSign = rightRoll > neutralRoll ? 1 : -1
-                record("Sign check: raw roll neutral \(Int(neutralRoll))°, right \(Int(rightRoll))° → rollSign \(rollRightSign ?? 0)")
+            if let neutral = neutralSample {
+                let check = AxisCheck(change: sample.gravityRoll - neutral.gravityRoll)
+                rollCheck = check
+                record("Sign check: roll \(Int(neutral.gravityRoll))° → \(Int(sample.gravityRoll))° tilting right: \(check.label)")
             }
             signStep = .done
         }
@@ -311,7 +331,7 @@ final class SensorLabRecorder {
             "Motion: supported=\(hub.isSupported) auth=\(hub.authorization.labName) connection=\(hub.connection) stream=\(hub.stream)\(hub.lastError.map { " error=\($0)" } ?? "")",
             "Session: \(duration) min, samples=\(totalSamples), average \(String(format: "%.1f", average)) Hz, gaps>1s=\(gapsOverOneSecond), longest gap=\(String(format: "%.2f", longestGap)) s",
             "Activity assertion: \(holdsActivity)",
-            "Sign check: pitchDownSign=\(pitchDownSign.map { "\($0)" } ?? "not run") rollRightSign=\(rollRightSign.map { "\($0)" } ?? "not run")",
+            "Sign check: pitch=\(pitchCheck?.label ?? "not run") roll=\(rollCheck?.label ?? "not run")",
             "Signals now: idle=\(Int(idleSeconds)) s, mic processes=\(audio.inputProcesses) (process list visible: \(audio.processListAvailable)), mic devices=\(audio.runningInputDevices), cameras seen=\(camera.deviceCount) running=\(camera.runningDevices), mirroring=\(display.isMirroring), full-screen front=\(display.frontmostCoversScreen), lock notifications seen=\(sawLockNotification)",
             "",
             "Minutes (time · samples · app active s · locked s · screens asleep s · longest gap):",

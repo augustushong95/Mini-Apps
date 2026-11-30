@@ -66,4 +66,26 @@ public final class PanelController {
     public var fittingSize: NSSize {
         panel.contentView?.fittingSize ?? panel.frame.size
     }
+
+    /// Resizes the panel to its content's preferred size, keeping the top
+    /// edge where it is: menu bar panels hang from the menu bar, so they
+    /// grow and shrink downward.
+    public func resizeToFit(animated: Bool = true) {
+        guard let contentView = panel.contentView else { return }
+        let size = contentView.fittingSize
+        guard size.width > 0, size.height > 0, size != panel.frame.size else { return }
+        let frame = NSRect(
+            origin: NSPoint(x: panel.frame.origin.x, y: panel.frame.maxY - size.height),
+            size: size
+        )
+        if animated {
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0.26
+                context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                panel.animator().setFrame(frame, display: true)
+            }
+        } else {
+            panel.setFrame(frame, display: true)
+        }
+    }
 }

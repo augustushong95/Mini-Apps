@@ -35,15 +35,21 @@ nonisolated enum PetBrain {
     /// Whether `date` falls after the wind-down time and before the pet day
     /// rolls over at 04:00.
     static func isLate(_ date: Date, windDownMinutes: Int, calendar: Calendar = .current) -> Bool {
+        minutesLate(date, windDownMinutes: windDownMinutes, calendar: calendar) >= 0
+    }
+
+    /// Minutes past the wind-down time, or negative when it hasn't arrived.
+    /// After midnight the count continues from the evening before.
+    static func minutesLate(_ date: Date, windDownMinutes: Int, calendar: Calendar = .current) -> Double {
         let parts = calendar.dateComponents([.hour, .minute], from: date)
         let minutes = (parts.hour ?? 0) * 60 + (parts.minute ?? 0)
         let dayStart = PetDay.startHour * 60
         if minutes < dayStart {
-            // After midnight it's late, unless wind-down is set after midnight
-            // and hasn't been reached yet.
-            return windDownMinutes < dayStart ? minutes >= windDownMinutes : true
+            let eveningStart = windDownMinutes - 24 * 60
+            let start = windDownMinutes < dayStart ? windDownMinutes : eveningStart
+            return Double(minutes - start)
         }
-        return windDownMinutes >= dayStart && minutes >= windDownMinutes
+        return windDownMinutes >= dayStart ? Double(minutes - windDownMinutes) : -1
     }
 
     // MARK: Happiness

@@ -198,10 +198,10 @@ final class RedactionDocument: Identifiable {
     private func render() {
         renderVersion += 1
         let version = renderVersion
-        let image = image, boxes = boxes, style = style
+        let image = image, boxes = boxes, style = style, scale = dpi / 72
         isRendering = true
         renderTask = Task { [weak self] in
-            let output = await Self.renderOffMain(image, boxes: boxes, style: style)
+            let output = await Self.renderOffMain(image, boxes: boxes, style: style, scale: scale)
             guard let self, self.renderVersion == version else { return output }
             self.rendered = output
             self.isRendering = false
@@ -211,8 +211,8 @@ final class RedactionDocument: Identifiable {
     }
 
     @concurrent
-    private nonisolated static func renderOffMain(_ image: CGImage, boxes: [RedactionBox], style: RenderStyle) async -> CGImage? {
-        RedactionRenderer.render(image, boxes: boxes, style: style)
+    private nonisolated static func renderOffMain(_ image: CGImage, boxes: [RedactionBox], style: RenderStyle, scale: CGFloat) async -> CGImage? {
+        RedactionRenderer.render(image, boxes: boxes, style: style, scale: scale)
     }
 
     @concurrent

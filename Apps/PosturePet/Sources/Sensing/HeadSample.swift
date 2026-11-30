@@ -7,6 +7,8 @@ import Foundation
 /// Posture uses gravity only: it's absolute, so it survives the yaw re-centre
 /// that happens when Spatial Audio playback starts. Raw samples are never
 /// stored or logged.
+///
+/// See `HeadFrame` for the axes and sign conventions.
 nonisolated struct HeadSample: Sendable, Equatable {
     enum Sensor: Sendable, Equatable {
         case unknown, left, right
@@ -18,20 +20,21 @@ nonisolated struct HeadSample: Sendable, Equatable {
     var gravity: SIMD3<Double>
     /// Rotation rate in radians per second.
     var rotationRate: SIMD3<Double>
-    /// Attitude from Core Motion, in radians. Yaw drifts and re-centres, so
-    /// it's for diagnostics and game steering only.
+    /// Attitude from Core Motion as (pitch, roll, yaw), in radians. Yaw drifts
+    /// and re-centres, so this is for diagnostics only.
     var attitude: SIMD3<Double>
     var sensor: Sensor
 
-    /// Head pitch from gravity, in degrees. Sign convention is fixed by
-    /// `MotionAxes.pitchSign`.
+    /// Head pitch from gravity, in degrees: negative is looking down,
+    /// positive is looking up. Equals Core Motion's `attitude.pitch`.
     var gravityPitch: Double {
-        MotionAxes.pitchSign * degrees(atan2(gravity.y, -gravity.z))
+        HeadFrame.pitch(fromGravity: gravity)
     }
 
-    /// Head roll (sideways tilt) from gravity, in degrees.
+    /// Head roll from gravity, in degrees: positive is tilting toward the
+    /// right shoulder. Equals Core Motion's `attitude.roll`.
     var gravityRoll: Double {
-        MotionAxes.rollSign * degrees(atan2(gravity.x, -gravity.z))
+        HeadFrame.roll(fromGravity: gravity)
     }
 }
 
@@ -50,28 +53,65 @@ extension HeadSample {
 }
 
 extension HeadSample {
-    /// A sample whose gravity-derived pitch and roll are the given degrees,
+    /// The sample real headphones report for a head held at `pitch` and
+    /// `roll` degrees (negative pitch looks down, positive roll tilts right),
     /// for tests, previews and the debug posture simulator.
-    nonisolated static func synthetic(pitch: Double, roll: Double, timestamp: TimeInterval, sensor: Sensor = .left) -> HeadSample {
-        let p = pitch * .pi / 180 * MotionAxes.pitchSign
-        let r = roll * .pi / 180 * MotionAxes.rollSign
-        let z = -cos(p)
+    nonisolated static func synthetic(
+        pitch: Double,
+        roll: Double,
+        yaw: Double = 0,
+        timestamp: TimeInterval,
+        sensor: Sensor = .left
+    ) -> HeadSample {
+        let p = pitch * .pi / 180
+        let r = roll * .pi / 180
         return HeadSample(
             timestamp: timestamp,
-            gravity: SIMD3(tan(r) * -z, sin(p), z),
+            gravity: HeadFrame.gravity(pitch: p, roll: r),
             rotationRate: .zero,
-            attitude: .zero,
+            attitude: SIMD3(p, r, yaw * .pi / 180),
             sensor: sensor
         )
     }
 }
 
-/// Sign conventions for turning gravity into "head down is negative pitch" and
-/// "tilt right is positive roll". Confirmed on a real device in the Sensor Lab
-/// sign check (see NOTES.md).
-nonisolated enum MotionAxes {
-    static let pitchSign: Double = 1
-    static let rollSign: Double = 1
+/// The headphone's axes, as Core Motion reports them for AirPods:
+///
+/// - x points toward the right ear,
+/// - y points forward, out of the face,
+/// - z points up, out of the crown.
+///
+/// Core Motion composes attitude as `Rz(yaw) · Rx(pitch) · Ry(roll)`, so pitch
+/// is a nod (positive raises the chin) and roll is a sideways tilt (positive
+/// lowers the right ear). Gravity is the world's "down" seen from the
+/// headphones, which works out to
+///
+///     gravity = (cos pitch · sin roll, −sin pitch, −cos pitch · cos roll)
+///
+/// Looking down therefore makes `gravity.y` positive. That matches the frame
+/// AirPods report on real devices and the convention other AirPods apps use
+/// (`attitude.pitch` negative when looking down, `attitude.roll` positive
+/// toward the right shoulder). `HeadFrameTests` checks these formulas against
+/// a full rotation-matrix model.
+nonisolated enum HeadFrame {
+    /// Gravity, in g, for a head at the given pitch and roll in radians.
+    static func gravity(pitch: Double, roll: Double) -> SIMD3<Double> {
+        SIMD3(cos(pitch) * sin(roll), -sin(pitch), -cos(pitch) * cos(roll))
+    }
+
+    /// Pitch in degrees. Exact for any roll, and unaffected by gravity's
+    /// length (it's normalised first).
+    static func pitch(fromGravity g: SIMD3<Double>) -> Double {
+        let length = (g * g).sum().squareRoot()
+        guard length > 0.1 else { return 0 }
+        return degrees(asin(min(1, max(-1, -g.y / length))))
+    }
+
+    /// Roll in degrees. Exact for any pitch short of straight up or down.
+    static func roll(fromGravity g: SIMD3<Double>) -> Double {
+        guard abs(g.x) + abs(g.z) > 1e-9 else { return 0 }
+        return degrees(atan2(g.x, -g.z))
+    }
 }
 
 nonisolated func degrees(_ radians: Double) -> Double {

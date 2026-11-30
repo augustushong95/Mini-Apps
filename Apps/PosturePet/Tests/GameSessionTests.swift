@@ -194,6 +194,71 @@ struct GameSessionTests {
         #expect(rig.engine.store.state.calibration.range == nil, "Nothing saved from no movement")
     }
 
+    @Test func mochiFollowsTheHeadDuringTheRangeCheck() {
+        let rig = TestRig()
+        defer { rig.cleanUp() }
+        rig.putOnAirPods()
+        rig.hold(pitch: 0, seconds: 1)
+        let session = GameSession(game: .leafGlide, engine: rig.engine)
+        defer { session.end() }
+        run(session, rig, seconds: 0.2) { _ in (0, 0) }
+
+        run(session, rig, seconds: 0.3) { _ in (0, 14) }
+        #expect(session.mirrorPose.tilt > 10, "Tilt right: Mochi leans right")
+        run(session, rig, seconds: 0.3) { _ in (0, -14) }
+        #expect(session.mirrorPose.tilt < -10, "Tilt left: Mochi leans left")
+        run(session, rig, seconds: 0.3) { _ in (16, 0) }
+        #expect(session.mirrorPose.gaze.dy > 0.5, "Look up: Mochi looks up")
+        run(session, rig, seconds: 0.3) { _ in (-16, 0) }
+        #expect(session.mirrorPose.gaze.dy < -0.5, "Look down: Mochi looks down")
+    }
+
+    @Test func pausingTheRangeCheckStartsItOverOnResume() {
+        let rig = TestRig()
+        defer { rig.cleanUp() }
+        rig.putOnAirPods()
+        rig.hold(pitch: 0, seconds: 1)
+        let session = GameSession(game: .leafGlide, engine: rig.engine)
+        defer { session.end() }
+        run(session, rig, seconds: 0.2) { _ in (0, 0) }
+        runThrough(.rangeCheck(.left), session, rig, head: (0, -20))
+        run(session, rig, seconds: 1) { _ in (0, 20) }
+        #expect(session.phase == .rangeCheck(.right))
+
+        session.pause()
+        #expect(session.phase == .paused(.user))
+        session.resume()
+        #expect(session.phase == .rangeCheck(.left), "From the start, with a fresh neutral")
+        #expect(session.stepProgress == 0)
+    }
+
+    @Test func resumingTheRangeCheckWithoutAirPodsCountsDown() {
+        let rig = TestRig()
+        defer { rig.cleanUp() }
+        rig.putOnAirPods()
+        rig.hold(pitch: 0, seconds: 1)
+        let session = GameSession(game: .leafGlide, engine: rig.engine)
+        defer { session.end() }
+        run(session, rig, seconds: 0.5) { _ in (0, 0) }
+        session.pause()
+        rig.motion.debugStopSimulation()
+        session.resume()
+        #expect(session.phase == .countdown(2))
+    }
+
+    @Test func skippingTheRangeCheckUsesTheDefaultRange() {
+        let rig = TestRig()
+        defer { rig.cleanUp() }
+        rig.putOnAirPods()
+        rig.hold(pitch: 0, seconds: 1)
+        let session = GameSession(game: .leafGlide, engine: rig.engine)
+        defer { session.end() }
+        #expect(session.phase == .rangeCheck(.left))
+        session.skipRangeCheck()
+        #expect(session.phase == .countdown(3))
+        #expect(rig.engine.store.state.calibration.range == .default)
+    }
+
     @Test func airPodsDisconnectingPausesAndSwitchesToKeys() {
         let rig = TestRig { $0.calibration.range = .default }
         defer { rig.cleanUp() }

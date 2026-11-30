@@ -19,6 +19,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSApp.terminate(nil)
             return
         }
+        if UserDefaults.standard.bool(forKey: "RenderAppStoreShots") {
+            Snapshots.renderAppStoreShots()
+            NSApp.terminate(nil)
+            return
+        }
         #endif
         model = AppModel()
     }

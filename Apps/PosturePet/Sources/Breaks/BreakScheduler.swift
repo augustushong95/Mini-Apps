@@ -138,3 +138,19 @@ nonisolated struct BreakScheduler: Codable, Equatable, Sendable {
         return previous == .sitting && phase == .due ? [.becameDue] : []
     }
 }
+
+extension BreakScheduler {
+    /// Field by field, so a damaged or newer saved timer never costs the
+    /// rest of the saved state (see SavedState's lenient decoding).
+    nonisolated init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let defaults = BreakScheduler()
+        interval = c.value(.interval, or: defaults.interval)
+        sittingSeconds = c.value(.sittingSeconds, or: defaults.sittingSeconds)
+        awaySeconds = c.value(.awaySeconds, or: defaults.awaySeconds)
+        lastTick = c.optional(.lastTick)
+        snoozedUntil = c.optional(.snoozedUntil)
+        lastBreakAt = c.optional(.lastBreakAt)
+        phase = c.value(.phase, or: defaults.phase)
+    }
+}
