@@ -53,6 +53,9 @@ nonisolated struct PostureReading: Equatable, Sendable {
     var roll: Double
     /// How long the current slump has lasted (0 when not slouching).
     var slouchDuration: TimeInterval
+    /// Slouching, but the head is back up: the slump ends in a few seconds
+    /// unless it drops again. Mochi starts to brighten right away.
+    var isRecovering = false
 
     var mirror: PostureMirror? {
         guard state != .unknown else { return nil }
@@ -186,7 +189,8 @@ nonisolated struct PostureClassifier: Sendable {
         }
 
         let duration = slouchStart.map { time - $0 } ?? 0
-        reading = PostureReading(state: state, pitch: p, roll: r, slouchDuration: duration)
+        reading = PostureReading(state: state, pitch: p, roll: r, slouchDuration: duration,
+                                 isRecovering: state == .slouching && recoveringSince != nil)
         return (reading, min(dt, Self.restartGap))
     }
 }

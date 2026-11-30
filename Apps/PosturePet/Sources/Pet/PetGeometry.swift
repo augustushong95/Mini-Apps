@@ -17,6 +17,14 @@ nonisolated struct PetLayout {
     let eyeCenters: [CGPoint]
     /// Size of a fully open eye.
     let eyeSize: CGSize
+    /// Where each eyebrow sits, above its eye.
+    var browCenters: [CGPoint] {
+        eyeCenters.map { CGPoint(x: $0.x, y: $0.y + eyeSize.height * 0.92) }
+    }
+    /// Where tears leave each eye (its lower lid).
+    var tearStarts: [CGPoint] {
+        eyeCenters.map { CGPoint(x: $0.x, y: $0.y - eyeSize.height * 0.5) }
+    }
     let mouthCenter: CGPoint
     let mouthWidth: CGFloat
     let blushCenters: [CGPoint]
@@ -171,12 +179,28 @@ nonisolated enum PetGeometry {
         case happyArc, closedArc
         case star
         case spiral
+        /// A big oval brimming with tears, with extra catch-lights.
+        case glossy
+        /// Squeezed shut: ">" (pointing toward the nose) for the viewer's
+        /// left eye, "<" for the right.
+        case chevron(right: Bool)
+        /// A screwed-up crying squint, its outer end pulled down.
+        case cryArc(right: Bool)
+        case heart
 
-        /// Drawn as a stroke (arcs and spirals) rather than a fill.
+        /// Drawn as a stroke (arcs, spirals, chevrons) rather than a fill.
         var isStroked: Bool {
             switch self {
-            case .happyArc, .closedArc, .spiral: true
-            case .round, .star: false
+            case .happyArc, .closedArc, .spiral, .chevron, .cryArc: true
+            case .round, .star, .glossy, .heart: false
+            }
+        }
+
+        /// Filled eyes that show glossy catch-lights.
+        var hasShine: Bool {
+            switch self {
+            case .round, .glossy: true
+            default: false
             }
         }
     }
@@ -190,8 +214,15 @@ nonisolated enum PetGeometry {
         case .wink: [.happyArc, .round(scale: 1)]
         case .star: [.star, .star]
         case .dizzy: [.spiral, .spiral]
+        case .teary: [.glossy, .glossy]
+        case .squeeze: [.chevron(right: false), .chevron(right: true)]
+        case .crying: [.cryArc(right: false), .cryArc(right: true)]
+        case .heart: [.heart, .heart]
         }
     }
+
+    /// How much bigger than a normal open eye a glossy, teary eye is.
+    static let glossyScale: CGFloat = 1.18
 
     /// The stroke path for an arc or spiral eye (local, centred).
     static func eyeStroke(_ shape: EyeShape, size: CGSize) -> CGPath {
@@ -202,9 +233,21 @@ nonisolated enum PetGeometry {
         case .happyArc:
             path.move(to: CGPoint(x: -w * 0.72, y: -h * 0.14))
             path.addQuadCurve(to: CGPoint(x: w * 0.72, y: -h * 0.14), control: CGPoint(x: 0, y: h * 0.52))
-        case .closedArc, .round, .star:
+        case .closedArc, .round, .star, .glossy, .heart:
             path.move(to: CGPoint(x: -w * 0.78, y: h * 0.06))
             path.addQuadCurve(to: CGPoint(x: w * 0.78, y: h * 0.06), control: CGPoint(x: 0, y: -h * 0.46))
+        case .chevron(let right):
+            // ">" on the left eye, "<" on the right: both point at the nose.
+            let tipX = right ? -w * 0.5 : w * 0.5
+            let backX = right ? w * 0.55 : -w * 0.55
+            path.move(to: CGPoint(x: backX, y: h * 0.4))
+            path.addLine(to: CGPoint(x: tipX, y: 0))
+            path.addLine(to: CGPoint(x: backX, y: -h * 0.4))
+        case .cryArc(let right):
+            // Squeezed shut, the outer corner pulled down.
+            let outer: CGFloat = right ? 1 : -1
+            path.move(to: CGPoint(x: -outer * w * 0.62, y: h * 0.02))
+            path.addQuadCurve(to: CGPoint(x: outer * w * 0.72, y: -h * 0.3), control: CGPoint(x: outer * w * 0.1, y: h * 0.34))
         case .spiral:
             // Two turns, growing outward.
             let turns = 2.0
@@ -227,8 +270,31 @@ nonisolated enum PetGeometry {
             return star(radius: size.width * 0.72, innerRatio: 0.48)
         case .round(let scale):
             return openEye(size: CGSize(width: size.width * scale, height: size.height * scale), openness: openness)
-        case .happyArc, .closedArc, .spiral:
+        case .glossy:
+            return openEye(size: CGSize(width: size.width * glossyScale, height: size.height * glossyScale), openness: max(0.6, openness))
+        case .heart:
+            var lift = CGAffineTransform(translationX: 0, y: -size.height * 0.04)
+            return heart(size: size.width * 1.75).copy(using: &lift) ?? heart(size: size.width * 1.75)
+        case .happyArc, .closedArc, .spiral, .chevron, .cryArc:
             return openEye(size: size, openness: 0.12)
+        }
+    }
+
+    /// Catch-lights for a filled eye of `shape`: two for a round eye, three
+    /// for a glossy one (the third is the tear's sparkle on the lower lid).
+    static func shine(_ shape: EyeShape, size: CGSize, openness: Double, gaze: CGVector) -> CGPath {
+        switch shape {
+        case .round(let scale):
+            return eyeHighlights(size: CGSize(width: size.width * scale, height: size.height * scale), openness: openness, gaze: gaze)
+        case .glossy:
+            let big = CGSize(width: size.width * glossyScale, height: size.height * glossyScale)
+            let path = CGMutablePath()
+            path.addPath(eyeHighlights(size: big, openness: max(0.6, openness), gaze: gaze))
+            let r = big.width * 0.1
+            path.addEllipse(in: CGRect(x: -big.width * 0.22 - r, y: -big.height * 0.3 - r, width: r * 2, height: r * 2))
+            return path
+        default:
+            return CGMutablePath()
         }
     }
 
@@ -241,12 +307,192 @@ nonisolated enum PetGeometry {
         size.width * 0.42
     }
 
+    // MARK: Brows (local, centred on `PetLayout.browCenters`)
+
+    /// One eyebrow: a single curve, the same structure for every style so
+    /// renderers can spring between them. Nil for `.none`. `right` is the
+    /// viewer's right eyebrow (mirrored).
+    static func brow(_ style: PetPose.BrowStyle, eyeSize: CGSize, right: Bool) -> CGPath? {
+        let w = eyeSize.width
+        let h = eyeSize.height
+        // Viewer's left brow: outer end at -x, inner end (by the nose) at +x.
+        let outerX = -w * 0.78
+        var innerX = w * 0.62
+        let outerY: CGFloat
+        let innerY: CGFloat
+        let control: CGPoint
+        switch style {
+        case .none:
+            return nil
+        case .worried:
+            outerY = -h * 0.02
+            innerY = h * 0.2
+            control = CGPoint(x: -w * 0.05, y: h * 0.16)
+        case .pained:
+            innerX = w * 0.74
+            outerY = h * 0.2
+            innerY = -h * 0.14
+            control = CGPoint(x: w * 0.05, y: h * 0.16)
+        case .sad:
+            outerY = -h * 0.16
+            innerY = h * 0.36
+            control = CGPoint(x: w * 0.12, y: h * 0.02)
+        case .joyful:
+            outerY = h * 0.08
+            innerY = h * 0.1
+            control = CGPoint(x: -w * 0.06, y: h * 0.5)
+        case .determined:
+            outerY = h * 0.18
+            innerY = -h * 0.06
+            control = CGPoint(x: -w * 0.05, y: h * 0.12)
+        }
+        let flip: CGFloat = right ? -1 : 1
+        let path = CGMutablePath()
+        path.move(to: CGPoint(x: outerX * flip, y: outerY))
+        path.addQuadCurve(to: CGPoint(x: innerX * flip, y: innerY), control: CGPoint(x: control.x * flip, y: control.y))
+        return path
+    }
+
+    static func browWidth(eyeSize: CGSize) -> CGFloat {
+        eyeSize.width * 0.3
+    }
+
+    // MARK: Tears
+
+    /// A bright water line along the lower lid (local, centred on the eye).
+    static func tearWell(eyeSize: CGSize) -> CGPath {
+        let w = eyeSize.width * glossyScale
+        let h = eyeSize.height * glossyScale
+        let path = CGMutablePath()
+        path.move(to: CGPoint(x: -w * 0.52, y: -h * 0.3))
+        path.addQuadCurve(to: CGPoint(x: w * 0.52, y: -h * 0.3), control: CGPoint(x: 0, y: -h * 0.78))
+        path.addQuadCurve(to: CGPoint(x: -w * 0.52, y: -h * 0.3), control: CGPoint(x: 0, y: -h * 0.52))
+        path.closeSubpath()
+        return path
+    }
+
+    /// A tear on the cheek (local, centred): a drop with its tip up.
+    static func tearDrop(radius r: CGFloat) -> CGPath {
+        sweatDrop(radius: r)
+    }
+
+    /// A stream of tears from the lower lid down the cheek (in layout
+    /// coordinates). `right` is the viewer's right eye; streams run outward.
+    static func tearStream(_ layout: PetLayout, right: Bool) -> CGPath {
+        let top = layout.tearStarts[right ? 1 : 0]
+        let out: CGFloat = right ? 1 : -1
+        let width = layout.eyeSize.width * 0.62
+        let bottomY = layout.base + layout.bodyHeight * 0.1
+        let end = CGPoint(x: top.x + out * layout.bodyWidth * 0.05, y: bottomY)
+        let drop = top.y - bottomY
+        let path = CGMutablePath()
+        path.move(to: CGPoint(x: top.x - width * 0.42, y: top.y))
+        path.addCurve(
+            to: CGPoint(x: end.x - width * 0.5, y: end.y + width * 0.4),
+            control1: CGPoint(x: top.x - width * 0.5, y: top.y - drop * 0.45),
+            control2: CGPoint(x: end.x - width * 0.62, y: end.y + drop * 0.3)
+        )
+        path.addQuadCurve(to: CGPoint(x: end.x + width * 0.5, y: end.y + width * 0.4), control: CGPoint(x: end.x, y: end.y - width * 0.55))
+        path.addCurve(
+            to: CGPoint(x: top.x + width * 0.42, y: top.y),
+            control1: CGPoint(x: end.x + width * 0.62, y: end.y + drop * 0.3),
+            control2: CGPoint(x: top.x + width * 0.5, y: top.y - drop * 0.45)
+        )
+        path.closeSubpath()
+        return path
+    }
+
+    /// The middle of a tear stream, for drops flowing down it.
+    static func tearStreamCenterline(_ layout: PetLayout, right: Bool) -> CGPath {
+        let top = layout.tearStarts[right ? 1 : 0]
+        let out: CGFloat = right ? 1 : -1
+        let bottomY = layout.base + layout.bodyHeight * 0.1
+        let end = CGPoint(x: top.x + out * layout.bodyWidth * 0.05, y: bottomY + layout.eyeSize.width * 0.3)
+        let drop = top.y - bottomY
+        let path = CGMutablePath()
+        path.move(to: top)
+        path.addCurve(to: end,
+                      control1: CGPoint(x: top.x - out * layout.eyeSize.width * 0.05, y: top.y - drop * 0.45),
+                      control2: CGPoint(x: end.x, y: end.y + drop * 0.3))
+        return path
+    }
+
+    /// Where a falling tear rests on each cheek (layout coordinates).
+    static func cheekTearCenter(_ layout: PetLayout, right: Bool) -> CGPoint {
+        let start = layout.tearStarts[right ? 1 : 0]
+        let out: CGFloat = right ? 1 : -1
+        return CGPoint(x: start.x + out * layout.eyeSize.width * 0.35, y: start.y - layout.eyeSize.height * 0.75)
+    }
+
+    /// A puddle of tears on the ground under Mochi (layout coordinates).
+    static func puddle(_ layout: PetLayout) -> CGPath {
+        let path = CGMutablePath()
+        let y = layout.base - layout.size * 0.005
+        let w = layout.bodyWidth
+        path.addPath(ellipse(center: CGPoint(x: layout.centerX - w * 0.08, y: y), size: CGSize(width: w * 1.12, height: layout.size * 0.075)))
+        path.addPath(ellipse(center: CGPoint(x: layout.centerX + w * 0.36, y: y - layout.size * 0.008), size: CGSize(width: w * 0.42, height: layout.size * 0.05)))
+        return path
+    }
+
+    // MARK: Extras (local, centred)
+
+    /// A small storm cloud, flat-bottomed.
+    static func rainCloud(width w: CGFloat) -> CGPath {
+        let path = CGMutablePath()
+        for (x, y, r) in [(-0.3, -0.02, 0.2), (-0.08, 0.1, 0.26), (0.18, 0.06, 0.22), (0.36, -0.04, 0.16)] as [(CGFloat, CGFloat, CGFloat)] {
+            path.addEllipse(in: CGRect(x: (x - r) * w, y: (y - r) * w, width: r * 2 * w, height: r * 2 * w))
+        }
+        path.addRoundedRect(in: CGRect(x: -0.46 * w, y: -0.2 * w, width: 0.94 * w, height: 0.2 * w), cornerWidth: 0.1 * w, cornerHeight: 0.1 * w)
+        return path
+    }
+
+    /// One raindrop streak (local, top at the origin).
+    static func raindrop(length l: CGFloat) -> CGPath {
+        let path = CGMutablePath()
+        path.move(to: .zero)
+        path.addLine(to: CGPoint(x: -l * 0.18, y: -l))
+        return path
+    }
+
+    /// Three short ache lines fanning out from a point by the neck.
+    static func painMarks(size s: CGFloat) -> CGPath {
+        let path = CGMutablePath()
+        for angle in [-0.55, 0.0, 0.55] as [CGFloat] {
+            let inner = CGPoint(x: cos(angle) * s * 0.35, y: sin(angle) * s * 0.35)
+            let outer = CGPoint(x: cos(angle) * s, y: sin(angle) * s)
+            let kink = CGPoint(x: (inner.x + outer.x) / 2 - sin(angle) * s * 0.12, y: (inner.y + outer.y) / 2 + cos(angle) * s * 0.12)
+            path.move(to: inner)
+            path.addLine(to: kink)
+            path.addLine(to: outer)
+        }
+        return path
+    }
+
+    /// Where the ache lines sit: by the viewer's right side of the neck.
+    static func painMarksCenter(_ layout: PetLayout) -> CGPoint {
+        CGPoint(x: layout.centerX + layout.bodyWidth * 0.55, y: layout.base + layout.bodyHeight * 0.7)
+    }
+
+    /// Where the rain cloud floats: above the crown.
+    static func rainCloudCenter(_ layout: PetLayout) -> CGPoint {
+        CGPoint(x: layout.centerX + layout.bodyWidth * 0.12, y: layout.base + layout.bodyHeight + layout.size * 0.17)
+    }
+
+    /// The warm glow behind Mochi (layout coordinates).
+    static func glowRect(_ layout: PetLayout) -> CGRect {
+        let w = layout.bodyWidth * 1.45
+        let h = layout.bodyHeight * 1.6
+        return CGRect(x: layout.centerX - w / 2, y: layout.base + layout.bodyHeight * 0.48 - h / 2, width: w, height: h)
+    }
+
     // MARK: Mouth (local, centred)
 
     struct MouthShapes {
         var stroke: CGPath?
         var fill: CGPath?
         var tongue: CGPath?
+        /// White teeth, drawn over the fill and under the stroke.
+        var teeth: CGPath?
     }
 
     static func mouth(_ style: PetPose.MouthStyle, width w: CGFloat) -> MouthShapes {
@@ -306,6 +552,54 @@ nonisolated enum PetGeometry {
             return MouthShapes(fill: fill, tongue: tongue)
         case .pout:
             let path = CGPath(ellipseIn: CGRect(x: -w * 0.16, y: -w * 0.16, width: w * 0.32, height: w * 0.32), transform: nil)
+            return MouthShapes(stroke: path)
+        case .wail:
+            // Wide open and taller than it is wide, a little wider at the bottom.
+            let fill = CGMutablePath()
+            fill.move(to: CGPoint(x: -w * 0.42, y: w * 0.12))
+            fill.addQuadCurve(to: CGPoint(x: w * 0.42, y: w * 0.12), control: CGPoint(x: 0, y: w * 0.3))
+            fill.addCurve(to: CGPoint(x: -w * 0.42, y: w * 0.12),
+                          control1: CGPoint(x: w * 0.72, y: -w * 1.12), control2: CGPoint(x: -w * 0.72, y: -w * 1.12))
+            fill.closeSubpath()
+            let tongue = ellipse(center: CGPoint(x: 0, y: -w * 0.62), size: CGSize(width: w * 0.5, height: w * 0.24))
+            return MouthShapes(fill: fill, tongue: tongue)
+        case .grit:
+            let rect = CGRect(x: -w * 0.55, y: -w * 0.3, width: w * 1.1, height: w * 0.46)
+            let teeth = CGPath(roundedRect: rect, cornerWidth: w * 0.16, cornerHeight: w * 0.16, transform: nil)
+            let stroke = CGMutablePath()
+            stroke.addPath(teeth)
+            stroke.move(to: CGPoint(x: rect.minX + w * 0.04, y: rect.midY))
+            stroke.addLine(to: CGPoint(x: rect.maxX - w * 0.04, y: rect.midY))
+            for x in [-w * 0.18, w * 0.18] {
+                stroke.move(to: CGPoint(x: x, y: rect.minY + w * 0.03))
+                stroke.addLine(to: CGPoint(x: x, y: rect.maxY - w * 0.03))
+            }
+            return MouthShapes(stroke: stroke, teeth: teeth)
+        case .sob:
+            // Open, with a wobbling top lip.
+            let fill = CGMutablePath()
+            fill.move(to: CGPoint(x: -w * 0.46, y: 0))
+            fill.addQuadCurve(to: CGPoint(x: -w * 0.15, y: w * 0.06), control: CGPoint(x: -w * 0.32, y: w * 0.16))
+            fill.addQuadCurve(to: CGPoint(x: w * 0.15, y: w * 0.06), control: CGPoint(x: 0, y: -w * 0.06))
+            fill.addQuadCurve(to: CGPoint(x: w * 0.46, y: 0), control: CGPoint(x: w * 0.32, y: w * 0.16))
+            fill.addCurve(to: CGPoint(x: -w * 0.46, y: 0),
+                          control1: CGPoint(x: w * 0.5, y: -w * 0.62), control2: CGPoint(x: -w * 0.5, y: -w * 0.62))
+            fill.closeSubpath()
+            let tongue = ellipse(center: CGPoint(x: 0, y: -w * 0.3), size: CGSize(width: w * 0.36, height: w * 0.15))
+            return MouthShapes(fill: fill, tongue: tongue)
+        case .beam:
+            let fill = CGMutablePath()
+            fill.move(to: CGPoint(x: -w * 0.74, y: w * 0.16))
+            fill.addQuadCurve(to: CGPoint(x: w * 0.74, y: w * 0.16), control: CGPoint(x: 0, y: w * 0.24))
+            fill.addCurve(to: CGPoint(x: -w * 0.74, y: w * 0.16),
+                          control1: CGPoint(x: w * 0.74, y: -w * 0.98), control2: CGPoint(x: -w * 0.74, y: -w * 0.98))
+            fill.closeSubpath()
+            let tongue = ellipse(center: CGPoint(x: 0, y: -w * 0.46), size: CGSize(width: w * 0.66, height: w * 0.3))
+            return MouthShapes(fill: fill, tongue: tongue)
+        case .bigFrown:
+            let path = CGMutablePath()
+            path.move(to: CGPoint(x: -w * 0.5, y: -w * 0.24))
+            path.addQuadCurve(to: CGPoint(x: w * 0.5, y: -w * 0.24), control: CGPoint(x: 0, y: w * 0.5))
             return MouthShapes(stroke: path)
         }
     }

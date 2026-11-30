@@ -74,13 +74,6 @@ final class DailyAllowance {
         if used != usedToday { usedToday = used }
     }
 
-    /// When the count starts over (local midnight), for "More at midnight".
-    var resetsAt: Date {
-        let lastSeen = defaults.object(forKey: Keys.lastSeen) as? Date ?? now()
-        let start = calendar.startOfDay(for: max(now(), lastSeen))
-        return calendar.date(byAdding: .day, value: 1, to: start) ?? start
-    }
-
     private func dayKey(_ date: Date) -> String {
         let parts = calendar.dateComponents([.year, .month, .day], from: date)
         return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)

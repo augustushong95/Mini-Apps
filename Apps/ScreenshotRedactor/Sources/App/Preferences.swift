@@ -39,6 +39,7 @@ final class Preferences {
     var readyAction: ReadyAction { didSet { defaults.set(readyAction.rawValue, forKey: Keys.readyAction) } }
     var originalHandling: OriginalHandling { didSet { defaults.set(originalHandling.rawValue, forKey: Keys.originalHandling) } }
     var closesPreviewAfterCopy: Bool { didSet { defaults.set(closesPreviewAfterCopy, forKey: Keys.closesPreviewAfterCopy) } }
+    var coverStyle: CoverStyle { didSet { defaults.set(coverStyle.rawValue, forKey: Keys.coverStyle) } }
     var boxColor: BoxColor { didSet { defaults.set(boxColor.rawValue, forKey: Keys.boxColor) } }
     var showsLabels: Bool { didSet { defaults.set(showsLabels, forKey: Keys.showsLabels) } }
     var detection: DetectionSettings { didSet { save(detection, forKey: Keys.detection) } }
@@ -49,7 +50,7 @@ final class Preferences {
     var folderBookmark: Data? { didSet { defaults.set(folderBookmark, forKey: Keys.folderBookmark) } }
     var folderPath: String? { didSet { defaults.set(folderPath, forKey: Keys.folderPath) } }
 
-    var renderStyle: RenderStyle { RenderStyle(color: boxColor, showsLabels: showsLabels) }
+    var renderStyle: RenderStyle { RenderStyle(cover: coverStyle, color: boxColor, showsLabels: showsLabels) }
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -61,6 +62,7 @@ final class Preferences {
         readyAction = defaults.string(forKey: Keys.readyAction).flatMap(ReadyAction.init) ?? .showPreview
         originalHandling = defaults.string(forKey: Keys.originalHandling).flatMap(OriginalHandling.init) ?? .keep
         closesPreviewAfterCopy = defaults.bool(forKey: Keys.closesPreviewAfterCopy)
+        coverStyle = defaults.string(forKey: Keys.coverStyle).flatMap(CoverStyle.init) ?? .solid
         boxColor = defaults.string(forKey: Keys.boxColor).flatMap(BoxColor.init) ?? .black
         showsLabels = defaults.bool(forKey: Keys.showsLabels)
         detection = Self.load(DetectionSettings.self, from: defaults, key: Keys.detection) ?? DetectionSettings()
@@ -77,6 +79,7 @@ final class Preferences {
         static let readyAction = "ReadyAction"
         static let originalHandling = "OriginalHandling"
         static let closesPreviewAfterCopy = "ClosesPreviewAfterCopy"
+        static let coverStyle = "CoverStyle"
         static let boxColor = "BoxColor"
         static let showsLabels = "ShowsLabels"
         static let detection = "Detection"

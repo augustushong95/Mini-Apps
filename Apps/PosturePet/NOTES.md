@@ -12,11 +12,29 @@ v1 is feature-complete in code, apart from the AirPods device check below:
 - Pro purchase.
 - Onboarding.
 
-`make build` is clean and `make test` passes (133 Posture Pet test cases).
+`make build` is clean. `make test` runs 187 Posture Pet tests; all pass except `ProStoreTests.owningProUnlocksItAndARefundTakesItAway`, which also fails on a clean checkout of the last commit: the StoreKit test session's purchase never reaches `Transaction.currentEntitlements` on this Mac (macOS 27.2.1). Treat it as an environment issue until the TestFlight purchase check says otherwise.
 
-**Behavior:** Mochi has 58 short acts (`Pet/PetAct.swift`). `Pet/BehaviorDirector.swift` picks one per situation by weighted random choice: it never repeats any of the last 3, respects cooldowns, and keeps to face-only acts under Reduce Motion. Idle acts play every 12–35 s while Mochi is visible. Event reactions go through `PetEngine.react(to:)`. Lines rotate from `Pet/PetLines.swift`. `-RenderSnapshots` draws a contact sheet of every act (`Debug/acts-light.png`).
+**Behavior:** Mochi has 58 short acts (`Pet/PetAct.swift`). `Pet/BehaviorDirector.swift` picks one per situation by weighted random choice: it never repeats any of the last 3, respects cooldowns, and keeps to face-only acts under Reduce Motion. Idle acts play every 12–35 s while Mochi is visible (more often at the strong and intense steps of a distress). Event reactions go through `PetEngine.react(to:)`. Lines rotate from `Pet/PetLines.swift`. `-RenderSnapshots` draws a contact sheet of every act (`Debug/acts-light.png`).
 
-**Still open: the AirPods checklist.** It decides whether head tracking works for a menu bar app in the background. Until it's done, the sign conventions in `MotionAxes` (Sources/Sensing/HeadSample.swift) are assumed, not confirmed.
+**Feelings:** every mood comes in three steps — mild, strong, intense (`Pet/Feeling.swift`). A slump turns aching from 4 minutes and crying from 10, but only once the posture bubble has been shown and ignored (head pitch alone can't tell a slump from reading a phone). An overdue break turns creaky from 15 minutes over and exhausted from 30; happiness steps up with streaks and met goals. Quiet (a call, a full-screen app) holds distress to mild, and Settings › More › "Gentle expressions" caps it short of streaming tears. The engine remembers the worst step of each bad spell (`distressPeak`), so the relief reaction when it's fixed matches how bad it got. `FeelingTests` covers the steps and the engine end to end.
+
+**Still open: the AirPods checklist.** It decides whether head tracking works for a menu bar app in the background.
+
+**Axes and signs** are defined in `HeadFrame` (Sources/Sensing/HeadSample.swift):
+
+- **Frame:** x points to the right ear, y out of the nose, z out of the crown.
+- **Pitch:** computed so it equals Core Motion's `attitude.pitch`; negative means looking down.
+- **Roll:** equals Core Motion's `attitude.roll`; positive means tilting toward the right shoulder.
+
+This replaces the earlier `MotionAxes` guess, which had pitch backwards: a real slump would have read as looking up.
+
+The convention comes from Core Motion's rotation model (`Rz·Rx·Ry`), together with three open-source AirPods apps:
+
+- HeadOrbit, whose notes record the frame measured on a device;
+- Workwell;
+- airpods_motion_flutter.
+
+`HeadFrameTests` pins it against a physical head model and Core Motion's matrices. The checklist's sign check now confirms it on a device (it should read OK, not FLIPPED).
 
 ## Device findings
 
@@ -46,7 +64,7 @@ open ".build/Spike/Posture Pet.app"
 A leaf icon appears in the menu bar. Click it to open the Sensor Lab.
 
 1. **Start.** Put your AirPods in, connected to this Mac. Click **Start recording** and allow motion access when macOS asks. "Stream" should become `live`, at about 25 Hz or more.
-2. **Sign check.** Click **Begin**, then **Capture** three times as prompted (look at the screen, look down, tilt right).
+2. **Sign check.** Click **Begin**, then **Capture** three times as prompted (look at the screen, look down, tilt right). Both results should read **OK**.
 3. **Background, 30 min.** Switch to another app and work normally. During that time:
    - watch about 5 minutes of full-screen video;
    - lock the screen (Control-Command-Q) for 2 minutes.
@@ -69,6 +87,8 @@ If step 3 shows short blue bars, run 10 more minutes with **Hold activity assert
 **Simulated AirPods** (debug builds only) feed head angles into `MotionHub` exactly where real AirPods samples arrive. Everything downstream is the real code: posture, mood, Mochi's pose, stats, nudges, games and calibration. `MotionHub(streamingEnabled: false)` guarantees that tests and snapshot runs never start real motion.
 
 - **`make test`**: unit tests by feature.
+  - The AirPods axes, checked against a physical head model, Core Motion's rotation matrices, and `CMDeviceMotion` itself (`HeadFrameTests`). Simulated samples are built from the same physics, so every simulated test below is physically right.
+  - `MotionHub` over fake headphones (`MotionHubTests`): permission, warm-up, stalls, disconnects, errors, and onboarding through to a slump on the real AirPods code path. Only the pass-through to `CMHeadphoneMotionManager` (`CoreMotionHeadphones`) needs a device.
   - The engine end to end with simulated AirPods (`EngineTests`).
   - Arcade sessions with keyboard and head (`GameSessionTests`).
   - Rules: posture, breaks, nudges, mood and growth, games, head input.
@@ -119,6 +139,7 @@ If step 3 shows short blue bars, run 10 more minutes with **Hold activity assert
   | --- | --- |
   | `-RenderSnapshots YES` | Renders every mood, growth stage, menu bar icon and SwiftUI screen to PNGs in the container's `Application Support/Debug` folder, then quits. Uses throwaway state. |
   | `-RenderAppIcon YES` | Renders the AppIcon sizes from Mochi's geometry into `Debug/AppIcon`. |
+  | `-RenderAppStoreShots YES` | Renders four marketing screenshots (headline + live panel) into `Debug/appstore-*.png` at 2880×1800; halve them for the 1440×900 slot. |
   | `-SmokeTest YES` | Drives the live app (panel and its tabs, paywall, bubble, a game round), logs each step to `Debug/SmokeTest.txt`, then quits. |
   | `-OpenPanel home`, `-ShowNudge breakInvite`, `-Play leafGlide` | Opens that surface at launch. |
 
@@ -143,8 +164,12 @@ If step 3 shows short blue bars, run 10 more minutes with **Hold activity assert
 
 ## Before submitting
 
+Verified on the Release build (2026-11-27): sandbox-only entitlements (`get-task-allow` comes from ad-hoc local signing and disappears with the distribution profile — confirm it on the archive), `LSUIElement`, `NSMotionUsageDescription`, category (healthcare-fitness), version 1.0.0 (1), macOS 14 minimum, privacy manifest in the bundle, and the `.storekit` test file not shipped. All ten app icon slots are filled at the right sizes. Four marketing screenshots are in `.build/AppStore/` (2880×1800 and 1440×900; re-render with `-RenderAppStoreShots YES` after any UI change).
+
 - Set `DEVELOPMENT_TEAM` and `BUNDLE_ID_PREFIX` in `Configs/MenuBarApp.yml` (see the README).
-- In App Store Connect, create the non-consumable `posturepet.pro` and choose its price. The local test file uses $4.99.
-- Privacy nutrition label: **Data Not Collected**. `Resources/PrivacyInfo.xcprivacy` declares UserDefaults (CA92.1) and system boot time (35F9.1); there is no tracking.
+- **The AirPods checklist above is still open — complete it before submitting.** It decides whether head tracking works for a menu bar app in the background, which is the app's core promise.
+- In App Store Connect:
+  - create the non-consumable `posturepet.pro` and choose its price. The local test file uses $4.99.
+  - Privacy nutrition label: **Data Not Collected**. `Resources/PrivacyInfo.xcprivacy` declares UserDefaults (CA92.1) and system boot time (35F9.1); there is no tracking.
+  - Encryption: the app uses no custom encryption (standard Apple frameworks only) — answer "no" to non-exempt encryption.
 - Keep marketing copy honest: Mochi "stays quiet when it can tell you're in a call or presenting". Screen sharing without a call or a full-screen app can't be detected.
-- Screenshots: render with `-RenderSnapshots YES` as a starting point, or capture the real panel.

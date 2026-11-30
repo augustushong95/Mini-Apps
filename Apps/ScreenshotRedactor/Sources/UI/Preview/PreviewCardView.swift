@@ -264,6 +264,9 @@ struct PreviewCardView: View {
             Menu {
                 Button("Save…") { model.actions.save() }
                     .disabled(!exportable || model.isLocked)
+                if let document, document.state == .ready {
+                    CoverStyleMenu(document: document)
+                }
                 if document?.originalURL != nil, document?.originalTrashed == false {
                     Divider()
                     Button("Show Original in Finder") { model.actions.revealOriginal() }

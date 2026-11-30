@@ -67,7 +67,7 @@ struct PaywallView: View {
                     }
                     .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.pill(.prominent, tint: Color(Palette.coral)))
+                .buttonStyle(.pill(.prominent))
                 .disabled(pro.isPurchasing)
 
                 if let message = pro.message {

@@ -33,6 +33,7 @@ struct ArcadeListView: View {
                     .padding(.horizontal, 4)
             }
             .padding(14)
+            .measuresPanelContent(for: .arcade)
         }
         .scrollIndicators(.never)
     }

@@ -3,13 +3,14 @@ import MenuBarKit
 import SwiftUI
 
 enum SettingsTab: String, CaseIterable, Identifiable {
-    case general, detection, rules, privacy, pro
+    case general, style, detection, rules, privacy, pro
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .general: "General"
+        case .style: "Style"
         case .detection: "Detection"
         case .rules: "Your Rules"
         case .privacy: "Privacy"
@@ -20,6 +21,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .general: "gearshape"
+        case .style: "paintpalette"
         case .detection: "eye.slash"
         case .rules: "list.bullet.rectangle"
         case .privacy: "lock.shield"
@@ -66,6 +68,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
             tabs.addTabViewItem(item)
         }
         let window = NSWindow(contentViewController: tabs)
+        window.title = "Settings"
         window.styleMask = [.titled, .closable, .miniaturizable]
         window.toolbarStyle = .preference
         window.isReleasedWhenClosed = false
@@ -93,6 +96,7 @@ struct SettingsTabContent: View {
     var body: some View {
         switch tab {
         case .general: GeneralSettings(model: model, preferences: model.preferences, folder: model.folder)
+        case .style: StyleSettings(preferences: model.preferences)
         case .detection: DetectionSettingsView(preferences: model.preferences)
         case .rules: RulesSettings(preferences: model.preferences, pro: model.pro, upgrade: upgrade)
         case .privacy: PrivacySettings()
@@ -224,18 +228,6 @@ private struct DetectionSettingsView: View {
                 }
             }
 
-            Section("Boxes") {
-                Picker("Colour", selection: $preferences.boxColor) {
-                    ForEach(BoxColor.allCases, id: \.self) { color in
-                        Text(color.title).tag(color)
-                    }
-                }
-                .pickerStyle(.segmented)
-                Toggle("Label boxes with what they hide", isOn: $preferences.showsLabels)
-                Text("Boxes are always solid. Blurred or pixelated text can sometimes be reconstructed; a filled box can't.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
         }
         .formStyle(.grouped)
     }
@@ -252,10 +244,51 @@ private struct DetectionSettingsView: View {
     }
 }
 
+// MARK: - Style
+
+private struct StyleSettings: View {
+    @Bindable var preferences: Preferences
+
+    var body: some View {
+        Form {
+            Section {
+                CoverStylePicker(style: $preferences.coverStyle, color: preferences.boxColor)
+                    .padding(.vertical, 6)
+                if preferences.coverStyle == .solid {
+                    Picker("Colour", selection: $preferences.boxColor) {
+                        ForEach(BoxColor.allCases, id: \.self) { color in
+                            Text(color.title).tag(color)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                }
+                Toggle("Label covered areas with what they hide", isOn: $preferences.showsLabels)
+            } header: {
+                Text("How covered areas look")
+            } footer: {
+                Text("You can also pick a style for one capture, in its ⋯ menu or in the editor.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Section {
+                Label {
+                    Text("Every style replaces what's underneath completely. Blur and Mosaic aren't made from your text: they're drawn from scratch in the colours around each area, so unlike an ordinary blur they can't be undone.")
+                        .fixedSize(horizontal: false, vertical: true)
+                } icon: {
+                    Image(systemName: "lock.shield.fill").foregroundStyle(.green)
+                }
+                .font(.callout)
+            }
+        }
+        .formStyle(.grouped)
+    }
+}
+
 // MARK: - Privacy
 
 private struct PrivacySettings: View {
-    static let verifyCommand = #"codesign -d --entitlements - "/Applications/Screenshot Redactor.app""#
+    static let verifyCommand = "codesign -d --entitlements - \"\(Bundle.main.bundlePath)\""
     @State private var copied = false
 
     var body: some View {

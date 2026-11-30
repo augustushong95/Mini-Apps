@@ -63,6 +63,9 @@ final class AirPodsDemo {
 
     func start() {
         savedState = model.engine.store.state
+        // After wind-down Mochi is sleepy, which outranks every mood the
+        // demo shows, so it runs as if it were daytime.
+        model.engine.debugIgnoresLateness = true
         if !model.engine.isOnboarded {
             model.engine.completeOnboarding(name: model.engine.pet.name)
         }
@@ -121,6 +124,7 @@ final class AirPodsDemo {
         model.debugArcade?.close()
         model.debugHideBubble()
         model.motion.debugStopSimulation()
+        model.engine.debugIgnoresLateness = false
         if let savedState {
             model.engine.debugRestore(savedState)
         }
@@ -173,7 +177,7 @@ final class AirPodsDemo {
                         (1.6, { engine.react(to: .tapped) }),
                         (3.0, { engine.feed() }),
                         (4.6, { engine.react(to: .celebrate) }),
-                        (6.2, { engine.react(to: .satUp) }),
+                        (6.2, { engine.react(to: .relieved(.mild)) }),
                         (7.8, { engine.react(to: .breakTaken) }),
                         (9.4, { engine.react(to: .goodMorning) }),
                         (11.0, { for _ in 0..<5 { engine.react(to: .tapped) } }),

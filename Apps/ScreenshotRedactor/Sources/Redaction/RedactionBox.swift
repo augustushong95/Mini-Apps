@@ -21,6 +21,9 @@ nonisolated struct RedactionBox: Identifiable, Equatable, Sendable {
     /// Covered boxes are filled in the export; uncovered ones are only
     /// outlined in the editor.
     var isCovered = true
+    /// The height of the text line it hides (pixels), so blur and mosaic
+    /// draw their fake text at the right size. Nil for faces and drawn boxes.
+    var lineHeight: CGFloat?
 
     static func manual(_ rect: CGRect) -> RedactionBox {
         RedactionBox(rect: rect, label: "Drawn by you", category: .manual, detector: nil, source: .manual)

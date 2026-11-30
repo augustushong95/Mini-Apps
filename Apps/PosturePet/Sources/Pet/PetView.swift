@@ -21,12 +21,15 @@ struct PetView: NSViewRepresentable {
     var reaction: PetReaction?
     /// Which pool of idle acts Mochi picks from.
     var mood: PetMood = .happy
+    /// How strongly Mochi feels the mood: stronger idle acts, more often.
+    var rung: Rung = .mild
     var animatesIdle = true
 
     func makeNSView(context: Context) -> PetLayerView {
         let view = PetLayerView()
         view.idleAnimationsEnabled = animatesIdle
         view.mood = mood
+        view.rung = rung
         view.apply(pose, animated: false)
         view.setAccessibilityElement(true)
         view.setAccessibilityRole(.image)
@@ -38,6 +41,7 @@ struct PetView: NSViewRepresentable {
             view.idleAnimationsEnabled = animatesIdle
         }
         view.mood = mood
+        view.rung = rung
         if view.pose != pose {
             view.apply(pose, animated: !context.transaction.disablesAnimations)
         }

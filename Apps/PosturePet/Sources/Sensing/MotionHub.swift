@@ -3,7 +3,7 @@ import CoreMotion
 import Observation
 import OSLog
 
-/// Owns the app's single `CMHeadphoneMotionManager`.
+/// Owns the app's single source of headphone motion.
 ///
 /// Core Motion allows one update handler per manager, so a second caller of
 /// `startDeviceMotionUpdates` would silently replace the first. Everything that
@@ -13,6 +13,13 @@ import OSLog
 final class MotionHub {
     enum Demand: Hashable, CaseIterable {
         case posture, game, calibration, diagnostics
+
+        /// Demands allowed to start motion before the user has answered the
+        /// permission prompt. Starting is what shows the prompt, so only the
+        /// screens that explain it may do so.
+        var mayAskForAccess: Bool {
+            self == .calibration || self == .diagnostics
+        }
     }
 
     enum Connection: Equatable {
@@ -53,14 +60,17 @@ final class MotionHub {
     @ObservationIgnored let warmUpInterval: TimeInterval = 0.5
     @ObservationIgnored let stallInterval: TimeInterval = 2
 
-    @ObservationIgnored private let manager = CMHeadphoneMotionManager()
+    @ObservationIgnored private let source: HeadphoneMotionSource
     @ObservationIgnored private let hardwareSupported: Bool
     /// False in tests and snapshot runs: starting real motion from a process
     /// macOS can't attribute a usage string to gets it terminated.
     @ObservationIgnored private let streamingEnabled: Bool
-    @ObservationIgnored private let delegateProxy = MotionDelegateProxy()
+    @ObservationIgnored private let now: () -> Date
     @ObservationIgnored private var demands: Set<Demand> = []
     @ObservationIgnored private var subscribers: [UUID: (HeadSample) -> Void] = [:]
+    /// Whether this hub has updates running on `source`. Tracked here rather
+    /// than read from Core Motion, so a start is never repeated or missed.
+    @ObservationIgnored private(set) var isStreaming = false
     @ObservationIgnored private var startedAt: Date?
     @ObservationIgnored private(set) var lastSampleAt: Date?
     @ObservationIgnored private var watchdog: Timer?
@@ -72,16 +82,31 @@ final class MotionHub {
         case error(String)
     }
 
-    init(streamingEnabled: Bool = true) {
+    /// - Parameters:
+    ///   - source: Where motion comes from: AirPods through Core Motion, or a
+    ///     fake in tests.
+    ///   - streamingEnabled: False never starts the source.
+    ///   - now: The clock used for warm-up and stall timing.
+    init(
+        source: HeadphoneMotionSource = CoreMotionHeadphones(),
+        streamingEnabled: Bool = true,
+        now: @escaping () -> Date = { .now }
+    ) {
+        self.source = source
         self.streamingEnabled = streamingEnabled
-        hardwareSupported = manager.isDeviceMotionAvailable
-        authorization = CMHeadphoneMotionManager.authorizationStatus()
+        self.now = now
+        hardwareSupported = source.isDeviceMotionAvailable
+        authorization = source.authorizationStatus()
 
-        delegateProxy.onConnect = { [weak self] in self?.didConnect() }
-        delegateProxy.onDisconnect = { [weak self] in self?.didDisconnect() }
-        manager.delegate = delegateProxy
+        source.onConnectionChange = { [weak self] connected in
+            if connected {
+                self?.didConnect()
+            } else {
+                self?.didDisconnect()
+            }
+        }
         if hardwareSupported, streamingEnabled {
-            manager.startConnectionStatusUpdates()
+            source.startConnectionStatusUpdates()
         }
     }
 
@@ -104,11 +129,7 @@ final class MotionHub {
     /// System Settings at any time.
     func refreshAuthorization() {
         guard !isSimulating else { return }
-        // Observers are notified on every assignment, so only assign changes.
-        let status = CMHeadphoneMotionManager.authorizationStatus()
-        if status != authorization {
-            authorization = status
-        }
+        updateAuthorization()
         reconcile()
     }
 
@@ -130,52 +151,55 @@ final class MotionHub {
 
     // MARK: Streaming
 
-    private var wantsStream: Bool {
-        !demands.isEmpty && canStream
+    /// Whether the current demands should have motion running.
+    var wantsStream: Bool {
+        guard canStream, !demands.isEmpty else { return false }
+        return isAuthorized || demands.contains(where: \.mayAskForAccess)
     }
 
     private func reconcile() {
         guard streamingEnabled, !isSimulating else { return }
-        if wantsStream, !manager.isDeviceMotionActive {
+        if wantsStream, !isStreaming {
             start()
-        } else if !wantsStream, manager.isDeviceMotionActive {
+        } else if !wantsStream, isStreaming {
             stop()
         }
     }
 
     private func start() {
         lastError = nil
-        startedAt = .now
+        startedAt = now()
         lastSampleAt = nil
         stream = .warmingUp
-        manager.startDeviceMotionUpdates(to: .main) { [weak self] motion, error in
-            // Delivered on the main queue, so this hop is a no-op check.
-            let sample = motion.map(HeadSample.init)
-            let message = error.map { ($0 as NSError).localizedDescription }
-            MainActor.assumeIsolated {
-                self?.receive(sample, errorMessage: message)
-            }
+        isStreaming = true
+        source.startUpdates { [weak self] sample, errorMessage in
+            self?.receive(sample, errorMessage: errorMessage)
         }
         startWatchdog()
         emit(.started)
     }
 
     private func stop() {
-        manager.stopDeviceMotionUpdates()
+        stopSource()
+        stream = .idle
+        emit(.stopped)
+    }
+
+    /// Stops updates and the watchdog, without changing `stream`.
+    private func stopSource() {
+        if isStreaming {
+            source.stopUpdates()
+            isStreaming = false
+        }
         watchdog?.invalidate()
         watchdog = nil
         startedAt = nil
-        stream = .idle
-        emit(.stopped)
     }
 
     /// Stops and starts again, which is the reliable way to pick motion back
     /// up after headphones reconnect.
     private func restart() {
-        if manager.isDeviceMotionActive {
-            manager.stopDeviceMotionUpdates()
-        }
-        watchdog?.invalidate()
+        stopSource()
         if wantsStream {
             start()
         } else {
@@ -184,25 +208,27 @@ final class MotionHub {
     }
 
     private func receive(_ sample: HeadSample?, errorMessage: String?) {
+        // Updates stopped after this was queued: drop it.
+        guard isStreaming else { return }
         if let errorMessage {
             lastError = errorMessage
-            authorization = CMHeadphoneMotionManager.authorizationStatus()
+            updateAuthorization()
             emit(.error(errorMessage))
-            if !canStream {
+            if !wantsStream {
                 stop()
             }
             return
         }
         guard let sample, let startedAt else { return }
 
-        let now = Date.now
         if authorization == .notDetermined {
             // The first sample means the user just allowed access.
-            authorization = CMHeadphoneMotionManager.authorizationStatus()
+            updateAuthorization()
         }
-        guard now.timeIntervalSince(startedAt) >= warmUpInterval else { return }
+        let time = now()
+        guard time.timeIntervalSince(startedAt) >= warmUpInterval else { return }
 
-        lastSampleAt = now
+        lastSampleAt = time
         if stream != .live {
             let wasStalled = stream == .stalled
             stream = .live
@@ -210,6 +236,14 @@ final class MotionHub {
         }
         for subscriber in subscribers.values {
             subscriber(sample)
+        }
+    }
+
+    private func updateAuthorization() {
+        // Observers are notified on every assignment, so only assign changes.
+        let status = source.authorizationStatus()
+        if status != authorization {
+            authorization = status
         }
     }
 
@@ -223,9 +257,11 @@ final class MotionHub {
         watchdog = timer
     }
 
-    private func checkForStall() {
+    /// Marks the stream stalled when samples stop arriving (AirPods taken
+    /// out of the ears, out of range, or asleep). Runs every second.
+    func checkForStall() {
         guard stream == .live, let lastSampleAt else { return }
-        if Date.now.timeIntervalSince(lastSampleAt) > stallInterval {
+        if now().timeIntervalSince(lastSampleAt) > stallInterval {
             stream = .stalled
             emit(.stalled)
         }
@@ -236,6 +272,7 @@ final class MotionHub {
     private func didConnect() {
         connection = .connected
         emit(.connected)
+        guard streamingEnabled, !isSimulating else { return }
         // Headphones that reconnect (reseated, or back from an iPhone) need a
         // fresh start, and their first readings are discarded again.
         restart()
@@ -248,11 +285,6 @@ final class MotionHub {
         }
         emit(.disconnected)
     }
-
-    #if DEBUG
-    fileprivate var subscribersForDebug: [(HeadSample) -> Void] { Array(subscribers.values) }
-    fileprivate func emitForDebug(_ event: Event) { emit(event) }
-    #endif
 
     private func emit(_ event: Event) {
         Logger.motion.debug("Motion event: \(String(describing: event), privacy: .public)")
@@ -269,24 +301,22 @@ extension MotionHub {
     /// demonstrated without a headset. Real motion is stopped meanwhile.
     func debugStartSimulation() {
         guard !isSimulating else { return }
-        if manager.isDeviceMotionActive {
-            manager.stopDeviceMotionUpdates()
-        }
+        stopSource()
         isSimulating = true
         authorization = .authorized
         connection = .connected
         stream = .live
-        emitForDebug(.connected)
+        emit(.connected)
     }
 
     /// Delivers one simulated sample to every subscriber, as AirPods would.
     func debugInject(_ sample: HeadSample) {
         guard isSimulating else { return }
-        lastSampleAt = .now
+        lastSampleAt = now()
         if stream != .live {
             stream = .live
         }
-        for subscriber in subscribersForDebug {
+        for subscriber in subscribers.values {
             subscriber(sample)
         }
     }
@@ -295,14 +325,70 @@ extension MotionHub {
     func debugStopSimulation() {
         guard isSimulating else { return }
         isSimulating = false
-        authorization = CMHeadphoneMotionManager.authorizationStatus()
+        authorization = source.authorizationStatus()
         connection = .disconnected
         stream = .idle
-        emitForDebug(.disconnected)
+        emit(.disconnected)
         refreshAuthorization()
     }
 }
 #endif
+
+// MARK: - Source
+
+/// What `MotionHub` needs from the headphones. The app uses
+/// `CoreMotionHeadphones`; tests use a fake that plays scripted sessions.
+protocol HeadphoneMotionSource: AnyObject {
+    var isDeviceMotionAvailable: Bool { get }
+    func authorizationStatus() -> CMAuthorizationStatus
+    /// Called on the main actor with `true` when headphones connect and
+    /// `false` when they disconnect.
+    var onConnectionChange: ((Bool) -> Void)? { get set }
+    func startConnectionStatusUpdates()
+    /// Calls `handler` on the main actor with each sample, or with an error
+    /// message, until `stopUpdates()`.
+    func startUpdates(_ handler: @escaping @MainActor (HeadSample?, String?) -> Void)
+    func stopUpdates()
+}
+
+/// AirPods and Beats head motion through `CMHeadphoneMotionManager`. A thin
+/// pass-through: all the logic lives in `MotionHub`, where it's tested.
+final class CoreMotionHeadphones: HeadphoneMotionSource {
+    var onConnectionChange: ((Bool) -> Void)?
+
+    private let manager = CMHeadphoneMotionManager()
+    private let delegateProxy = MotionDelegateProxy()
+
+    init() {
+        delegateProxy.onConnect = { [weak self] in self?.onConnectionChange?(true) }
+        delegateProxy.onDisconnect = { [weak self] in self?.onConnectionChange?(false) }
+        manager.delegate = delegateProxy
+    }
+
+    var isDeviceMotionAvailable: Bool { manager.isDeviceMotionAvailable }
+
+    func authorizationStatus() -> CMAuthorizationStatus {
+        CMHeadphoneMotionManager.authorizationStatus()
+    }
+
+    func startConnectionStatusUpdates() {
+        manager.startConnectionStatusUpdates()
+    }
+
+    func startUpdates(_ handler: @escaping @MainActor (HeadSample?, String?) -> Void) {
+        manager.startDeviceMotionUpdates(to: .main) { motion, error in
+            // Copied here: CMDeviceMotion isn't Sendable.
+            let sample = motion.map(HeadSample.init)
+            let message = error.map { ($0 as NSError).localizedDescription }
+            // Delivered on the main queue, so this is a check, not a hop.
+            MainActor.assumeIsolated { handler(sample, message) }
+        }
+    }
+
+    func stopUpdates() {
+        manager.stopDeviceMotionUpdates()
+    }
+}
 
 /// Cancels a `MotionHub` subscription when cancelled or released.
 /// Owned by main-actor objects only, so it's always released on the main thread.

@@ -120,3 +120,123 @@ nonisolated struct OnboardingProgress: Codable, Sendable, Equatable {
     /// Posture nudges stay off until this day, while Mochi learns.
     var nudgesFrom: PetDay?
 }
+
+// MARK: - Lenient decoding
+//
+// `StateStore` gives up on the whole file if any part fails to decode, which
+// would cost the user all their history. So every saved type decodes field
+// by field: a missing or unreadable field takes its default, and a damaged
+// day record is skipped rather than failing the rest. New fields added in
+// later versions therefore never break older files, and vice versa.
+// Encoding stays synthesized.
+
+extension KeyedDecodingContainer {
+    /// The value for `key`, or `fallback` when it's missing or unreadable.
+    nonisolated func value<T: Decodable>(_ key: Key, or fallback: T) -> T {
+        (try? decodeIfPresent(T.self, forKey: key)) ?? fallback
+    }
+
+    /// An optional value for `key`; nil when it's missing or unreadable.
+    nonisolated func optional<T: Decodable>(_ key: Key) -> T? {
+        (try? decodeIfPresent(T.self, forKey: key)) ?? nil
+    }
+
+    /// The readable elements of the array at `key`, skipping damaged ones.
+    nonisolated func lossyArray<T: Decodable>(_ key: Key) -> [T] {
+        guard var items = try? nestedUnkeyedContainer(forKey: key) else { return [] }
+        var result: [T] = []
+        while !items.isAtEnd {
+            if let item = try? items.decode(T.self) {
+                result.append(item)
+            } else if (try? items.decode(SkippedValue.self)) == nil {
+                break
+            }
+        }
+        return result
+    }
+}
+
+/// Decodes anything, to step over an unreadable array element.
+private nonisolated struct SkippedValue: Decodable {
+    init(from decoder: Decoder) {}
+}
+
+extension SavedState {
+    nonisolated init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let defaults = SavedState()
+        version = c.value(.version, or: defaults.version)
+        pet = c.value(.pet, or: defaults.pet)
+        days = c.lossyArray(.days)
+        scheduler = c.value(.scheduler, or: defaults.scheduler)
+        nudges = c.value(.nudges, or: defaults.nudges)
+        calibration = c.value(.calibration, or: defaults.calibration)
+        bestScores = c.value(.bestScores, or: defaults.bestScores)
+        onboarding = c.value(.onboarding, or: defaults.onboarding)
+        savedAt = c.optional(.savedAt)
+    }
+}
+
+extension PetProfile {
+    nonisolated init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let defaults = PetProfile()
+        name = c.value(.name, or: defaults.name)
+        adoptedOn = c.optional(.adoptedOn)
+        stage = c.value(.stage, or: defaults.stage)
+        treats = c.value(.treats, or: defaults.treats)
+        lastEvaluatedWeek = c.value(.lastEvaluatedWeek, or: defaults.lastEvaluatedWeek)
+    }
+}
+
+extension DayRecord {
+    /// The day itself is required: a record without one is skipped.
+    nonisolated init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let day = try c.decode(PetDay.self, forKey: .day)
+        let defaults = DayRecord(day: day)
+        self.day = day
+        activeSeconds = c.value(.activeSeconds, or: defaults.activeSeconds)
+        measuredSeconds = c.value(.measuredSeconds, or: defaults.measuredSeconds)
+        goodPostureSeconds = c.value(.goodPostureSeconds, or: defaults.goodPostureSeconds)
+        slouchSeconds = c.value(.slouchSeconds, or: defaults.slouchSeconds)
+        breaks = c.value(.breaks, or: defaults.breaks)
+        gamesPlayed = c.value(.gamesPlayed, or: defaults.gamesPlayed)
+        treatsEarned = c.value(.treatsEarned, or: defaults.treatsEarned)
+        treatsFed = c.value(.treatsFed, or: defaults.treatsFed)
+        lateSeconds = c.value(.lateSeconds, or: defaults.lateSeconds)
+        happiness = c.optional(.happiness)
+    }
+}
+
+extension NudgeHistory {
+    nonisolated init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let defaults = NudgeHistory()
+        lastAny = c.optional(.lastAny)
+        lastPosture = c.optional(.lastPosture)
+        lastBreakInvite = c.optional(.lastBreakInvite)
+        lastWindDown = c.optional(.lastWindDown)
+        windDownNight = c.optional(.windDownNight)
+        windDownCount = c.value(.windDownCount, or: defaults.windDownCount)
+        invitesThisCycle = c.value(.invitesThisCycle, or: defaults.invitesThisCycle)
+    }
+}
+
+extension CalibrationStore {
+    nonisolated init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        baselines = c.value(.baselines, or: [:])
+        range = c.optional(.range)
+    }
+}
+
+extension OnboardingProgress {
+    nonisolated init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let defaults = OnboardingProgress()
+        completed = c.value(.completed, or: defaults.completed)
+        safetyNoteShown = c.value(.safetyNoteShown, or: defaults.safetyNoteShown)
+        nudgesFrom = c.optional(.nudgesFrom)
+    }
+}

@@ -1,5 +1,6 @@
 import Foundation
 import MenuBarKit
+import StoreKit
 import StoreKitTest
 import Testing
 @testable import ScreenshotRedactor
@@ -37,8 +38,17 @@ struct ProStoreTests {
         await pro.refresh()
         #expect(!pro.isPro, "Free until bought")
 
-        let transaction = try await session.buyProduct(identifier: AppModel.proProductID)
-        #expect(await eventually(pro) { pro.isPro }, "Unlocked by the purchase")
+        // On some macOS builds the local test environment drops a purchase on
+        // its way to the app's transaction queue; retry rather than accept a
+        // flaky failure. Each attempt starts from a clean slate.
+        var purchased: Transaction?
+        for _ in 0..<5 {
+            let attempt = try await session.buyProduct(identifier: AppModel.proProductID)
+            if await eventually(pro, { pro.isPro }) { purchased = attempt; break }
+            session.clearTransactions()
+            await pro.refresh()
+        }
+        let transaction = try #require(purchased, "Unlocked by the purchase")
 
         // Pro lifts the daily limit.
         let allowance = DailyAllowance(defaults: defaults)

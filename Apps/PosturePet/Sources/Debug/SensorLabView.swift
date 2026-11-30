@@ -100,7 +100,7 @@ struct SensorLabView: View {
                     recorder.advanceSignCheck()
                 }
                 Spacer()
-                Text("pitch \(recorder.pitchDownSign.map { "\(Int($0))" } ?? "–") · roll \(recorder.rollRightSign.map { "\(Int($0))" } ?? "–")")
+                Text("pitch \(recorder.pitchCheck?.label ?? "–") · roll \(recorder.rollCheck?.label ?? "–")")
                     .font(.callout.monospacedDigit())
                     .foregroundStyle(.secondary)
             }

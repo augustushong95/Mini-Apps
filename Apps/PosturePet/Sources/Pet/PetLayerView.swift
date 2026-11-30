@@ -19,6 +19,8 @@ final class PetLayerView: NSView {
 
     /// The mood whose idle acts Mochi picks from.
     var mood: PetMood = .happy
+    /// How strongly Mochi feels it: picks stronger acts, and more often.
+    var rung: Rung = .mild
 
     /// The act playing now, if any.
     private(set) var currentAct: PetAct?
@@ -33,11 +35,15 @@ final class PetLayerView: NSView {
     private let canvas = CALayer()
     private let groundShadow = CAGradientLayer()
     private let hopLayer = CALayer()      // jumps, rocking, leaning, shivers
+    private let trembleLayer = CALayer()  // trembling and sobbing, from the pose
     private let spinLayer = CALayer()     // rolls and turnarounds, around Mochi's middle
     private let squashLayer = CALayer()   // squash and stretch
     private let breathLayer = CALayer()   // idle breathing
     /// Hearts, notes, "!", "?" and friends; above Mochi and not transformed.
     private let effectsLayer = CALayer()
+    /// On the ground: a warm glow behind Mochi and a puddle of tears.
+    private let glowLayer = CAGradientLayer()
+    private let puddleLayer = CAShapeLayer()
 
     private let sprout = CALayer()
     private let stem = CAShapeLayer()
@@ -56,10 +62,16 @@ final class PetLayerView: NSView {
     private let highlight = CAShapeLayer()
     private let blushes = [CAGradientLayer(), CAGradientLayer()]
     private let eyes = [EyeLayers(), EyeLayers()]
+    private let brows = [CAShapeLayer(), CAShapeLayer()]
+    private let streams = [CAShapeLayer(), CAShapeLayer()]
+    /// Two drops flowing down each stream.
+    private let streamDrops = [CAShapeLayer(), CAShapeLayer(), CAShapeLayer(), CAShapeLayer()]
+    private let cheekTears = [CAShapeLayer(), CAShapeLayer()]
 
     private let mouth = CALayer()
     private let mouthStroke = CAShapeLayer()
     private let mouthFill = CAShapeLayer()
+    private let teeth = CAShapeLayer()
     private let tongue = CAShapeLayer()
 
     private let sweat = CAShapeLayer()
@@ -71,6 +83,12 @@ final class PetLayerView: NSView {
     private let crownJewels = CAShapeLayer()
     private let sparkles = [CAShapeLayer(), CAShapeLayer(), CAShapeLayer()]
     private let zees = [CAShapeLayer(), CAShapeLayer(), CAShapeLayer()]
+    private let painMarks = CAShapeLayer()
+    private let rainCloud = CALayer()
+    private let cloudShape = CAShapeLayer()
+    private let raindrops = [CAShapeLayer(), CAShapeLayer(), CAShapeLayer(), CAShapeLayer()]
+    /// What the feeling loops (trembling, tears, rain…) were last started for.
+    private var feelingLoops: FeelingLoops?
 
     private var side: CGFloat = 0
     /// What's on screen: `pose` with the current act's face laid over it.
@@ -233,10 +251,11 @@ final class PetLayerView: NSView {
     // MARK: Building
 
     private var allLayers: [CALayer] {
-        [canvas, groundShadow, hopLayer, spinLayer, squashLayer, breathLayer, effectsLayer, sprout, stem, leaves, veins, bud, petals,
-         flowerCenter, bodyBase, bodyGlow, bodyShade, outline, highlight, mouth, mouthStroke, mouthFill,
-         tongue, sweat, thermometer, thermometerStick, thermometerBulb, crownLayer, crownBand, crownJewels]
-            + blushes + sparkles + zees + eyes.flatMap(\.all)
+        [canvas, groundShadow, glowLayer, puddleLayer, hopLayer, trembleLayer, spinLayer, squashLayer, breathLayer, effectsLayer,
+         sprout, stem, leaves, veins, bud, petals, flowerCenter, bodyBase, bodyGlow, bodyShade, outline, highlight,
+         mouth, mouthStroke, mouthFill, teeth, tongue, sweat, thermometer, thermometerStick, thermometerBulb,
+         crownLayer, crownBand, crownJewels, painMarks, rainCloud, cloudShape]
+            + blushes + sparkles + zees + eyes.flatMap(\.all) + brows + streams + streamDrops + cheekTears + raindrops
     }
 
     private func buildLayers() {
@@ -249,8 +268,23 @@ final class PetLayerView: NSView {
         groundShadow.endPoint = CGPoint(x: 1, y: 1)
         canvas.addSublayer(groundShadow)
 
+        glowLayer.type = .radial
+        glowLayer.colors = [Palette.glow.withAlphaComponent(0.55).cgColor, Palette.glow.withAlphaComponent(0.22).cgColor,
+                            Palette.glow.withAlphaComponent(0).cgColor]
+        glowLayer.locations = [0, 0.5, 1]
+        glowLayer.startPoint = CGPoint(x: 0.5, y: 0.5)
+        glowLayer.endPoint = CGPoint(x: 1, y: 1)
+        glowLayer.opacity = 0
+        canvas.addSublayer(glowLayer)
+
+        puddleLayer.fillColor = Palette.puddle.cgColor
+        puddleLayer.strokeColor = Palette.tearDeep.withAlphaComponent(0.45).cgColor
+        puddleLayer.opacity = 0
+        canvas.addSublayer(puddleLayer)
+
         canvas.addSublayer(hopLayer)
-        hopLayer.addSublayer(spinLayer)
+        hopLayer.addSublayer(trembleLayer)
+        trembleLayer.addSublayer(spinLayer)
         spinLayer.addSublayer(squashLayer)
         squashLayer.addSublayer(breathLayer)
 
@@ -301,12 +335,39 @@ final class PetLayerView: NSView {
 
         for eye in eyes {
             eye.iris.fillColor = Palette.ink.cgColor
+            eye.well.fillColor = Palette.tear.withAlphaComponent(0.9).cgColor
+            eye.well.opacity = 0
             eye.shine.fillColor = NSColor.white.cgColor
             eye.arc.fillColor = nil
             eye.arc.strokeColor = Palette.ink.cgColor
             eye.arc.lineCap = .round
-            [eye.iris, eye.shine, eye.arc].forEach(eye.container.addSublayer)
+            [eye.iris, eye.well, eye.shine, eye.arc].forEach(eye.container.addSublayer)
             breathLayer.addSublayer(eye.container)
+        }
+
+        for stream in streams {
+            stream.fillColor = Palette.tear.withAlphaComponent(0.82).cgColor
+            stream.strokeColor = NSColor.white.withAlphaComponent(0.55).cgColor
+            stream.opacity = 0
+            breathLayer.addSublayer(stream)
+        }
+        for drop in streamDrops {
+            drop.fillColor = NSColor.white.withAlphaComponent(0.9).cgColor
+            drop.opacity = 0
+            breathLayer.addSublayer(drop)
+        }
+        for tear in cheekTears {
+            tear.fillColor = Palette.tear.cgColor
+            tear.strokeColor = NSColor.white.withAlphaComponent(0.85).cgColor
+            tear.opacity = 0
+            breathLayer.addSublayer(tear)
+        }
+        for brow in brows {
+            brow.fillColor = nil
+            brow.strokeColor = Palette.ink.cgColor
+            brow.lineCap = .round
+            brow.opacity = 0
+            breathLayer.addSublayer(brow)
         }
 
         mouthStroke.fillColor = nil
@@ -314,8 +375,9 @@ final class PetLayerView: NSView {
         mouthStroke.lineCap = .round
         mouthStroke.lineJoin = .round
         mouthFill.fillColor = Palette.ink.cgColor
-        tongue.fillColor = NSColor(hex: 0xFF8C96).cgColor
-        [mouthFill, tongue, mouthStroke].forEach(mouth.addSublayer)
+        teeth.fillColor = Palette.teeth.cgColor
+        tongue.fillColor = Palette.tongue.cgColor
+        [mouthFill, teeth, tongue, mouthStroke].forEach(mouth.addSublayer)
         breathLayer.addSublayer(mouth)
 
         sweat.fillColor = Palette.sweat.cgColor
@@ -323,7 +385,7 @@ final class PetLayerView: NSView {
         breathLayer.addSublayer(sweat)
 
         thermometerStick.fillColor = NSColor.white.cgColor
-        thermometerStick.strokeColor = NSColor(hex: 0xD9CFC8).cgColor
+        thermometerStick.strokeColor = Palette.thermometerStick.cgColor
         thermometerBulb.fillColor = Palette.thermometerBulb.cgColor
         [thermometerStick, thermometerBulb].forEach(thermometer.addSublayer)
         breathLayer.addSublayer(thermometer)
@@ -331,7 +393,7 @@ final class PetLayerView: NSView {
         crownBand.fillColor = Palette.gold.cgColor
         crownBand.strokeColor = Palette.goldDark.cgColor
         crownBand.lineJoin = .round
-        crownJewels.fillColor = NSColor(hex: 0xFF7D6E).cgColor
+        crownJewels.fillColor = Palette.crownJewel.cgColor
         [crownBand, crownJewels].forEach(crownLayer.addSublayer)
         breathLayer.addSublayer(crownLayer)
 
@@ -343,11 +405,32 @@ final class PetLayerView: NSView {
         for z in zees {
             z.fillColor = nil
             // Lavender reads on light and dark backgrounds alike.
-            z.strokeColor = NSColor(hex: 0x8E86E8).cgColor
+            z.strokeColor = Palette.fxDreamy.cgColor
             z.lineCap = .round
             z.lineJoin = .round
             canvas.addSublayer(z)
         }
+
+        painMarks.fillColor = nil
+        painMarks.strokeColor = Palette.pain.cgColor
+        painMarks.lineCap = .round
+        painMarks.lineJoin = .round
+        painMarks.opacity = 0
+        breathLayer.addSublayer(painMarks)
+
+        // The rain cloud follows Mochi's hops but doesn't squash with it.
+        cloudShape.fillColor = Palette.rainCloud.cgColor
+        cloudShape.strokeColor = Palette.rainCloudDark.cgColor
+        for drop in raindrops {
+            drop.fillColor = nil
+            drop.strokeColor = Palette.rain.cgColor
+            drop.lineCap = .round
+            rainCloud.addSublayer(drop)
+        }
+        rainCloud.addSublayer(cloudShape)
+        rainCloud.opacity = 0
+        hopLayer.addSublayer(rainCloud)
+
         canvas.addSublayer(effectsLayer)
     }
 
@@ -361,7 +444,7 @@ final class PetLayerView: NSView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
 
-        for container in [hopLayer, squashLayer, breathLayer] {
+        for container in [hopLayer, trembleLayer, squashLayer, breathLayer] {
             container.bounds = CGRect(x: 0, y: 0, width: s, height: s)
             container.anchorPoint = pivot
             container.position = layout.pivot
@@ -394,8 +477,9 @@ final class PetLayerView: NSView {
         set(bodyShade, \.position, CGPoint(x: layout.centerX + w * 0.16, y: layout.base + h * 0.2), animated)
 
         let pale = CGFloat(clamp(pose.paleness))
-        let baseColor = Palette.mochiBottom.mixed(with: Palette.mochiPaleBottom, pale)
-        let glowColor = Palette.mochiTop.mixed(with: Palette.mochiPaleTop, pale)
+        let tints = Palette.body(paleness: pose.paleness, gloom: pose.gloom, flush: pose.flush)
+        let baseColor = tints.bottom
+        let glowColor = tints.top
         setValue(bodyBase, keyPath: "fillColor", to: baseColor.cgColor, animated: animated, spring: false)
         let glowColors = [
             glowColor.cgColor,
@@ -404,25 +488,36 @@ final class PetLayerView: NSView {
         ]
         setValue(bodyGlow, keyPath: "colors", to: glowColors, animated: animated, spring: false)
 
-        // Blush.
+        // Blush; deeper when crying hard.
+        let blushColor = Palette.blush(tears: pose.tears)
+        let blushChanged = !animated || blushColor != Palette.blush(tears: previous.tears)
         for (blush, center) in zip(blushes, layout.blushCenters) {
             set(blush, \.bounds, CGRect(origin: .zero, size: layout.blushSize), animated)
             set(blush, \.position, center, animated)
             setValue(blush, keyPath: "opacity", to: Float(clamp(pose.blush) * (1 - Double(pale) * 0.6)), animated: animated, spring: false)
+            if blushChanged {
+                let colors = [blushColor.withAlphaComponent(0.75).cgColor, blushColor.withAlphaComponent(0).cgColor]
+                setValue(blush, keyPath: "colors", to: colors, animated: animated, spring: false)
+            }
         }
 
         renderEyes(pose, previous: previous, layout: layout, animated: animated)
+        renderBrows(pose, previous: previous, layout: layout, animated: animated)
+        renderTears(pose, previous: previous, layout: layout, animated: animated)
         renderMouth(pose, previous: previous, layout: layout, animated: animated)
         renderSprout(pose, previous: previous, layout: layout, animated: animated)
         renderAccessories(pose, previous: previous, layout: layout, animated: animated)
+        renderFeelingExtras(pose, previous: previous, layout: layout, animated: animated)
 
         CATransaction.commit()
+        updateFeelingLoops(layout: layout)
     }
 
     private func renderEyes(_ pose: PetPose, previous: PetPose, layout: PetLayout, animated: Bool) {
         let size = layout.eyeSize
         let shapes = PetGeometry.eyeShapes(for: pose.eyes)
         let previousShapes = PetGeometry.eyeShapes(for: previous.eyes)
+        let welling = pose.tears >= PetPose.tearsWell
         for (index, (eye, center)) in zip(eyes, layout.eyeCenters).enumerated() {
             let shape = shapes[index]
             let sameShape = shape == previousShapes[index]
@@ -430,28 +525,126 @@ final class PetLayerView: NSView {
 
             var showsShine = false
             switch shape {
-            case .round(let scale):
-                let fill = PetGeometry.eyeFill(shape, size: size, openness: max(pose.eyeOpenness, 0.12))
+            case .round, .glossy:
+                let openness = shape == .glossy ? max(0.6, pose.eyeOpenness) : pose.eyeOpenness
+                let fill = PetGeometry.eyeFill(shape, size: size, openness: max(openness, 0.12))
                 sameShape ? setPath(eye.iris, fill, animated) : (eye.iris.path = fill)
-                let shineSize = CGSize(width: size.width * scale, height: size.height * scale)
-                let shine = PetGeometry.eyeHighlights(size: shineSize, openness: pose.eyeOpenness, gaze: pose.gaze)
+                let shine = PetGeometry.shine(shape, size: size, openness: openness, gaze: pose.gaze)
                 sameShape ? setPath(eye.shine, shine, animated) : (eye.shine.path = shine)
-                showsShine = pose.eyeOpenness > 0.3
-            case .star:
+                showsShine = openness > 0.3
+            case .star, .heart:
                 eye.iris.path = PetGeometry.eyeFill(shape, size: size, openness: 1)
-            case .happyArc, .closedArc, .spiral:
+            case .happyArc, .closedArc, .spiral, .chevron, .cryArc:
                 eye.arc.path = PetGeometry.eyeStroke(shape, size: size)
                 eye.arc.lineWidth = PetGeometry.eyeStrokeWidth(size: size) * (shape == .spiral ? 0.5 : 1)
+                // Chevrons need a soft point; spirals keep their crisp turns.
+                if case .chevron = shape { eye.arc.lineJoin = .round } else { eye.arc.lineJoin = .miter }
+            }
+            if !sameShape || !animated {
+                eye.iris.fillColor = (shape == .heart ? Palette.heartEye : Palette.ink).cgColor
             }
             let filled = !shape.isStroked
             setValue(eye.iris, keyPath: "opacity", to: Float(filled ? 1 : 0), animated: animated, spring: false, duration: 0.12)
             setValue(eye.shine, keyPath: "opacity", to: Float(showsShine ? 1 : 0), animated: animated, spring: false, duration: 0.12)
             setValue(eye.arc, keyPath: "opacity", to: Float(filled ? 0 : 1), animated: animated, spring: false, duration: 0.12)
+
+            // A water line on the lower lid while the eyes well up.
+            eye.well.path = PetGeometry.tearWell(eyeSize: size)
+            fade(eye.well, visible: welling && shape.hasShine, animated: animated)
         }
         if animated, pose.eyes != previous.eyes {
             // Changing expression reads best as a tiny blink.
             blink(duration: 0.16)
         }
+    }
+
+    private func renderBrows(_ pose: PetPose, previous: PetPose, layout: PetLayout, animated: Bool) {
+        let width = PetGeometry.browWidth(eyeSize: layout.eyeSize)
+        for (index, (brow, center)) in zip(brows, layout.browCenters).enumerated() {
+            set(brow, \.position, center, animated)
+            brow.lineWidth = width
+            if let path = PetGeometry.brow(pose.brows, eyeSize: layout.eyeSize, right: index == 1) {
+                // Brows spring between styles; appearing, they just fade in.
+                setPath(brow, path, animated && previous.brows != .none)
+            }
+            fade(brow, visible: pose.brows != .none, animated: animated)
+        }
+    }
+
+    private func renderTears(_ pose: PetPose, previous: PetPose, layout: PetLayout, animated: Bool) {
+        let falling = pose.tears >= PetPose.tearsFall
+        let streaming = pose.tears >= PetPose.tearsStream
+        for (index, stream) in streams.enumerated() {
+            stream.path = PetGeometry.tearStream(layout, right: index == 1)
+            stream.lineWidth = side * 0.004
+            fade(stream, visible: streaming, animated: animated)
+        }
+        for (index, tear) in cheekTears.enumerated() {
+            tear.path = PetGeometry.tearDrop(radius: side * 0.021)
+            tear.lineWidth = side * 0.004
+            set(tear, \.position, PetGeometry.cheekTearCenter(layout, right: index == 1), animated)
+            // While streaming, the streams carry the tears instead.
+            fade(tear, visible: falling && !streaming, animated: animated)
+        }
+        for drop in streamDrops {
+            let r = side * 0.008
+            drop.path = CGPath(ellipseIn: CGRect(x: -r, y: -r * 1.4, width: r * 2, height: r * 2.8), transform: nil)
+        }
+    }
+
+    private func renderFeelingExtras(_ pose: PetPose, previous: PetPose, layout: PetLayout, animated: Bool) {
+        let s = side
+
+        // Warm glow behind Mochi when radiant.
+        let glowRect = PetGeometry.glowRect(layout)
+        set(glowLayer, \.bounds, CGRect(origin: .zero, size: glowRect.size), animated)
+        set(glowLayer, \.position, CGPoint(x: glowRect.midX, y: glowRect.midY), animated)
+        fade(glowLayer, visible: pose.accessories.contains(.glow), animated: animated)
+
+        // A puddle of tears that grows while crying and drains after.
+        puddleLayer.bounds = CGRect(x: 0, y: 0, width: s, height: s)
+        puddleLayer.anchorPoint = CGPoint(x: layout.centerX / s, y: layout.base / s)
+        puddleLayer.position = CGPoint(x: layout.centerX, y: layout.base)
+        puddleLayer.path = PetGeometry.puddle(layout)
+        puddleLayer.lineWidth = s * 0.004
+        let puddle = pose.accessories.contains(.puddle)
+        if puddle != previous.accessories.contains(.puddle) || !animated {
+            puddleLayer.removeAnimation(forKey: "grow")
+            puddleLayer.opacity = puddle ? 1 : 0
+            if animated {
+                let grow = CABasicAnimation(keyPath: "transform.scale")
+                grow.fromValue = puddle ? 0.12 : 1
+                grow.toValue = puddle ? 1 : 0.25
+                grow.duration = puddle ? 5 : 1.2
+                grow.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                let fade = CABasicAnimation(keyPath: "opacity")
+                fade.fromValue = puddle ? 0 : 1
+                fade.toValue = puddle ? 1 : 0
+                fade.duration = puddle ? 0.8 : 1.2
+                let group = CAAnimationGroup()
+                group.animations = [grow, fade]
+                group.duration = grow.duration
+                puddleLayer.add(group, forKey: "grow")
+            }
+        }
+
+        // Ache lines by the neck.
+        painMarks.path = PetGeometry.painMarks(size: s * 0.075)
+        painMarks.lineWidth = s * 0.011
+        set(painMarks, \.position, PetGeometry.painMarksCenter(layout), animated)
+        fade(painMarks, visible: pose.accessories.contains(.painMarks), animated: animated)
+
+        // A little rain cloud over Mochi's head.
+        let cloudWidth = s * 0.26
+        cloudShape.path = PetGeometry.rainCloud(width: cloudWidth)
+        cloudShape.lineWidth = s * 0.004
+        set(rainCloud, \.position, PetGeometry.rainCloudCenter(layout), animated)
+        for (index, drop) in raindrops.enumerated() {
+            drop.path = PetGeometry.raindrop(length: s * 0.035)
+            drop.lineWidth = s * 0.008
+            drop.position = CGPoint(x: cloudWidth * [-0.3, -0.08, 0.14, 0.34][index], y: -cloudWidth * 0.24)
+        }
+        fade(rainCloud, visible: pose.accessories.contains(.rainCloud), animated: animated)
     }
 
     private func renderMouth(_ pose: PetPose, previous: PetPose, layout: PetLayout, animated: Bool) {
@@ -461,9 +654,11 @@ final class PetLayerView: NSView {
         if pose.mouth == previous.mouth {
             if let stroke = shapes.stroke { setPath(mouthStroke, stroke, animated) }
             if let fill = shapes.fill { setPath(mouthFill, fill, animated) }
+            if let teethPath = shapes.teeth { setPath(teeth, teethPath, animated) }
         } else {
             mouthStroke.path = shapes.stroke
             mouthFill.path = shapes.fill
+            teeth.path = shapes.teeth
             if animated {
                 let pop = CASpringAnimation(keyPath: "transform.scale")
                 pop.fromValue = 0.6
@@ -590,6 +785,8 @@ final class PetLayerView: NSView {
         idleTimer?.invalidate()
         idleTimer = nil
 
+        feelingLoops = nil
+        updateFeelingLoops(layout: side > 0 ? PetGeometry.layout(for: renderedPose, size: side) : nil)
         guard run else {
             // Hidden mid-act: finish it now so it reappears in its own face.
             if currentAct != nil {
@@ -695,6 +892,160 @@ final class PetLayerView: NSView {
         }
     }
 
+    /// Starts or stops the looping parts of a strong feeling: trembling in
+    /// short bursts, sob hiccups, tears flowing and falling, rain, pulsing
+    /// ache lines and a breathing glow. Only while visible; with Reduce
+    /// Motion everything stays still (the shapes themselves still show).
+    private func updateFeelingLoops(layout: PetLayout?) {
+        let pose = renderedPose
+        let run = isVisibleOnScreen && idleAnimationsEnabled && side > 0
+        let move = run && !reduceMotion
+        let state = FeelingLoops(
+            move: move,
+            tremble: pose.tremble,
+            sobbing: pose.sobbing,
+            tearBand: pose.tears >= PetPose.tearsStream ? 2 : (pose.tears >= PetPose.tearsFall ? 1 : 0),
+            streamPaths: layout.map { [PetGeometry.tearStreamCenterline($0, right: false), PetGeometry.tearStreamCenterline($0, right: true)] } ?? [],
+            rain: pose.accessories.contains(.rainCloud),
+            pain: pose.accessories.contains(.painMarks),
+            glow: pose.accessories.contains(.glow)
+        )
+        guard state != feelingLoops else { return }
+        let previous = feelingLoops
+        feelingLoops = state
+        let s = side
+
+        // Trembling: a quick shiver every 1.5 s.
+        if state.tremble != previous?.tremble || state.move != previous?.move {
+            trembleLayer.removeAnimation(forKey: "tremble")
+            if move, pose.tremble > 0 {
+                let amplitude = s * (0.004 + 0.009 * pose.tremble)
+                let shakes = 10
+                var values: [Double] = [0]
+                var times: [NSNumber] = [0]
+                for index in 1...shakes {
+                    values.append(index.isMultiple(of: 2) ? amplitude : -amplitude)
+                    times.append(NSNumber(value: 0.3 * Double(index) / Double(shakes + 1)))
+                }
+                values += [0, 0]
+                times += [0.3, 1]
+                let shiver = CAKeyframeAnimation(keyPath: "position.x")
+                shiver.values = values
+                shiver.keyTimes = times
+                shiver.duration = 1.5
+                shiver.repeatCount = .infinity
+                shiver.isAdditive = true
+                trembleLayer.add(shiver, forKey: "tremble")
+            }
+        }
+
+        // Sobbing: two little hiccups, then a breath.
+        if state.sobbing != previous?.sobbing || state.move != previous?.move {
+            trembleLayer.removeAnimation(forKey: "sob")
+            if move, pose.sobbing {
+                let sob = CAKeyframeAnimation(keyPath: "transform.scale.y")
+                sob.values = [1, 0.955, 1.02, 1, 0.96, 1.016, 1, 1]
+                sob.keyTimes = [0, 0.08, 0.16, 0.24, 0.32, 0.4, 0.5, 1]
+                sob.duration = 1.4
+                sob.repeatCount = .infinity
+                trembleLayer.add(sob, forKey: "sob")
+            }
+        }
+
+        // Tears flowing down the streams.
+        if state.tearBand != previous?.tearBand || state.streamPaths != previous?.streamPaths || state.move != previous?.move {
+            for (index, drop) in streamDrops.enumerated() {
+                drop.removeAllAnimations()
+                drop.opacity = 0
+                guard move, state.tearBand == 2, index / 2 < state.streamPaths.count else { continue }
+                let flow = CAKeyframeAnimation(keyPath: "position")
+                flow.path = state.streamPaths[index / 2]
+                flow.calculationMode = .paced
+                let fade = CAKeyframeAnimation(keyPath: "opacity")
+                fade.values = [0, 1, 1, 0]
+                fade.keyTimes = [0, 0.15, 0.75, 1]
+                let group = CAAnimationGroup()
+                group.animations = [flow, fade]
+                group.duration = 1.5
+                group.repeatCount = .infinity
+                group.beginTime = CACurrentMediaTime() + Double(index % 2) * 0.75 + Double(index / 2) * 0.3
+                group.fillMode = .backwards
+                drop.add(group, forKey: "flow")
+            }
+        }
+
+        // Tears welling over and rolling down the cheeks.
+        if state.tearBand != previous?.tearBand || state.move != previous?.move {
+            for (index, tear) in cheekTears.enumerated() {
+                tear.removeAnimation(forKey: "roll")
+                guard move, state.tearBand == 1 else { continue }
+                let roll = CAKeyframeAnimation(keyPath: "position.y")
+                roll.values = [0, 0, -s * 0.07]
+                roll.keyTimes = [0, 0.45, 1]
+                roll.isAdditive = true
+                let fade = CAKeyframeAnimation(keyPath: "opacity")
+                fade.values = [0, 1, 1, 0]
+                fade.keyTimes = [0, 0.2, 0.75, 1]
+                let group = CAAnimationGroup()
+                group.animations = [roll, fade]
+                group.duration = 2.2
+                group.repeatCount = .infinity
+                group.beginTime = CACurrentMediaTime() + Double(index) * 1.1
+                group.fillMode = .backwards
+                tear.add(group, forKey: "roll")
+            }
+        }
+
+        // Rain falling from the cloud.
+        if state.rain != previous?.rain || state.move != previous?.move {
+            for (index, drop) in raindrops.enumerated() {
+                drop.removeAllAnimations()
+                drop.opacity = state.rain && !move ? 0.9 : 0
+                guard move, state.rain else { continue }
+                let fall = CABasicAnimation(keyPath: "position.y")
+                fall.byValue = -s * 0.1
+                let fade = CAKeyframeAnimation(keyPath: "opacity")
+                fade.values = [0, 1, 1, 0]
+                fade.keyTimes = [0, 0.2, 0.7, 1]
+                let group = CAAnimationGroup()
+                group.animations = [fall, fade]
+                group.duration = 0.75
+                group.repeatCount = .infinity
+                group.beginTime = CACurrentMediaTime() + [0, 0.4, 0.2, 0.55][index]
+                group.fillMode = .backwards
+                drop.add(group, forKey: "fall")
+            }
+        }
+
+        // Ache lines throb.
+        if state.pain != previous?.pain || state.move != previous?.move {
+            painMarks.removeAnimation(forKey: "throb")
+            if move, state.pain {
+                let throb = CAKeyframeAnimation(keyPath: "transform.scale")
+                throb.values = [1, 1.22, 1, 1]
+                throb.keyTimes = [0, 0.18, 0.4, 1]
+                throb.duration = 1.1
+                throb.repeatCount = .infinity
+                painMarks.add(throb, forKey: "throb")
+            }
+        }
+
+        // The glow breathes.
+        if state.glow != previous?.glow || state.move != previous?.move {
+            glowLayer.removeAnimation(forKey: "pulse")
+            if move, state.glow {
+                let pulse = CABasicAnimation(keyPath: "transform.scale")
+                pulse.fromValue = 0.94
+                pulse.toValue = 1.06
+                pulse.duration = 1.8
+                pulse.autoreverses = true
+                pulse.repeatCount = .infinity
+                pulse.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                glowLayer.add(pulse, forKey: "pulse")
+            }
+        }
+    }
+
     private func flashSparkles() {
         guard !reduceMotion else { return }
         for (index, sparkle) in sparkles.enumerated() {
@@ -770,10 +1121,10 @@ final class PetLayerView: NSView {
 
     private func scheduleIdleAct() {
         idleTimer?.invalidate()
-        let timer = Timer(timeInterval: director.nextIdleDelay(), repeats: false) { [weak self] _ in
+        let timer = Timer(timeInterval: director.nextIdleDelay(mood: mood, rung: rung), repeats: false) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self, self.isVisibleOnScreen, self.idleAnimationsEnabled else { return }
-                if self.currentAct == nil, let act = self.director.pick(.idle(self.mood), now: CACurrentMediaTime()) {
+                if self.currentAct == nil, let act = self.director.pick(.idle(self.mood, self.rung), now: CACurrentMediaTime()) {
                     self.perform(act)
                 }
                 self.scheduleIdleAct()
@@ -862,6 +1213,17 @@ final class PetLayerView: NSView {
         case .jolt:
             keyframes(hopLayer, "position.y", [0, s * 0.04, 0], duration: 0.24)
             squash(values: [1, 1.07, 0.95, 1], keyTimes: [0, 0.3, 0.7, 1], duration: 0.24, delay: delay, key: key + ".squash")
+        case .hiccup(let count, let duration):
+            var values: [CGFloat] = [1]
+            var times: [NSNumber] = [0]
+            for index in 0..<count {
+                let start = Double(index) / Double(count)
+                let step = 1 / Double(count)
+                values += [0.93, 1.04, 1]
+                times += [NSNumber(value: start + step * 0.25), NSNumber(value: start + step * 0.5), NSNumber(value: start + step)]
+            }
+            squash(values: values, keyTimes: times, duration: duration, delay: delay, key: key + ".squash")
+            keyframes(hopLayer, "position.y", [0, s * 0.012, 0], duration: duration / Double(count), name: ".bump")
         }
     }
 
@@ -880,23 +1242,23 @@ final class PetLayerView: NSView {
         case .hearts:
             for (index, dx) in [-0.16, 0.12, 0.34].enumerated() {
                 particle(PetGeometry.heart(size: s * [0.09, 0.07, 0.06][index]),
-                         fill: NSColor(hex: 0xFF6F91), at: CGPoint(x: head.x + s * dx, y: head.y - s * 0.02),
+                         fill: Palette.fxHeart, at: CGPoint(x: head.x + s * dx, y: head.y - s * 0.02),
                          rise: s * 0.16, drift: s * 0.03 * (index.isMultiple(of: 2) ? -1 : 1), delay: Double(index) * 0.18, lifetime: 1.2)
             }
         case .notes:
             for index in 0..<2 {
                 particle(PetGeometry.glyph("♪", size: s * (index == 0 ? 0.11 : 0.09)),
-                         fill: NSColor(hex: 0x8E86E8), at: CGPoint(x: right.x + s * 0.04 * Double(index), y: right.y),
+                         fill: Palette.fxDreamy, at: CGPoint(x: right.x + s * 0.04 * Double(index), y: right.y),
                          rise: s * 0.14, drift: s * 0.06, delay: Double(index) * 0.35, lifetime: 1.3)
             }
         case .exclaim:
-            particle(PetGeometry.glyph("!", size: s * 0.16), fill: NSColor(hex: 0xFF7D6E),
+            particle(PetGeometry.glyph("!", size: s * 0.16), fill: Palette.fxExclaim,
                      at: CGPoint(x: right.x + s * 0.02, y: right.y + s * 0.06), rise: s * 0.03, drift: 0, delay: 0, lifetime: 1.1, pop: true)
         case .question:
-            particle(PetGeometry.glyph("?", size: s * 0.15), fill: NSColor(hex: 0x8E86E8),
+            particle(PetGeometry.glyph("?", size: s * 0.15), fill: Palette.fxDreamy,
                      at: CGPoint(x: right.x + s * 0.02, y: right.y + s * 0.06), rise: s * 0.04, drift: s * 0.02, delay: 0, lifetime: 1.5, pop: true)
         case .puff:
-            particle(PetGeometry.puff(size: s * 0.17), fill: NSColor(hex: 0xF4F1EE, alpha: 0.95), stroke: NSColor(hex: 0xE3DDD7),
+            particle(PetGeometry.puff(size: s * 0.17), fill: Palette.fxPuff, stroke: Palette.fxPuffEdge,
                      at: CGPoint(x: mouthSide.x + s * 0.03, y: mouthSide.y), rise: s * 0.03, drift: s * 0.12, delay: 0, lifetime: 1.2, grow: true)
         case .sleepBubble:
             let radius = s * 0.06
@@ -916,13 +1278,49 @@ final class PetLayerView: NSView {
             }
         case .zzz:
             for index in 0..<3 {
-                particle(PetGeometry.glyph("z", size: s * [0.07, 0.09, 0.11][index]), fill: NSColor(hex: 0x8E86E8),
+                particle(PetGeometry.glyph("z", size: s * [0.07, 0.09, 0.11][index]), fill: Palette.fxDreamy,
                          at: CGPoint(x: right.x + s * 0.03 * Double(index), y: right.y), rise: s * 0.15, drift: s * 0.05,
                          delay: Double(index) * 0.3, lifetime: 1.3)
             }
         case .sweat:
             particle(PetGeometry.sweatDrop(radius: s * 0.026), fill: Palette.sweat, stroke: NSColor(white: 1, alpha: 0.8),
                      at: CGPoint(x: right.x - s * 0.02, y: right.y - s * 0.04), rise: -s * 0.05, drift: 0, delay: 0, lifetime: 1.2)
+        case .confetti:
+            let colours = [Palette.gold, Palette.fxHeart, Palette.sweat, Palette.leaf, Palette.fxDreamy, Palette.petalCenter]
+            for index in 0..<14 {
+                let spread = Double(index) / 13 - 0.5
+                let size = s * (index.isMultiple(of: 3) ? 0.026 : 0.02)
+                var turn = CGAffineTransform(rotationAngle: Double(index) * 0.7)
+                let piece = CGPath(roundedRect: CGRect(x: -size / 2, y: -size * 0.3, width: size, height: size * 0.6),
+                                   cornerWidth: size * 0.15, cornerHeight: size * 0.15, transform: &turn)
+                particle(piece, fill: colours[index % colours.count],
+                         at: CGPoint(x: head.x + s * spread * 0.2, y: head.y + s * 0.02),
+                         rise: s * (0.12 + 0.1 * abs(sin(Double(index) * 1.7))), drift: s * spread * 0.55,
+                         delay: Double(index % 4) * 0.04, lifetime: 1.5)
+            }
+        case .tearBurst:
+            for (side, start) in layout.tearStarts.enumerated() {
+                let out: CGFloat = side == 0 ? -1 : 1
+                for index in 0..<3 {
+                    particle(PetGeometry.tearDrop(radius: s * [0.018, 0.014, 0.011][index]), fill: Palette.tear,
+                             stroke: NSColor(white: 1, alpha: 0.8), at: start,
+                             rise: s * [0.03, 0.06, -0.01][index], drift: out * s * [0.14, 0.1, 0.18][index],
+                             delay: Double(index) * 0.09, lifetime: 0.8)
+                }
+            }
+        case .rainbow:
+            let colours = [NSColor(hex: 0xFF8A8A), NSColor(hex: 0xFFC46B), NSColor(hex: 0xFFE66B),
+                           NSColor(hex: 0x8EDB8A), NSColor(hex: 0x7CC0F2), NSColor(hex: 0xB79CF2)]
+            let band = s * 0.022
+            for (index, colour) in colours.enumerated() {
+                let radius = s * 0.34 - CGFloat(index) * band
+                let arc = CGMutablePath()
+                arc.addArc(center: .zero, radius: radius, startAngle: .pi * 0.08, endAngle: .pi * 0.92, clockwise: false)
+                let stroke = arc.copy(strokingWithWidth: band, lineCap: .round, lineJoin: .round, miterLimit: 1)
+                particle(stroke, fill: colour.withAlphaComponent(0.85),
+                         at: CGPoint(x: layout.centerX, y: layout.base + layout.bodyHeight * 0.55),
+                         rise: s * 0.02, drift: 0, delay: 0, lifetime: 2.6, grow: true)
+            }
         }
     }
 
@@ -1009,6 +1407,8 @@ final class PetLayerView: NSView {
                 sprout.setAffineTransform(CGAffineTransform(rotationAngle: 0.5))
             case .jolt:
                 hopLayer.setAffineTransform(CGAffineTransform(translationX: 0, y: s * 0.04))
+            case .hiccup:
+                squashLayer.setAffineTransform(CGAffineTransform(scaleX: 1.05, y: 0.93))
             }
         }
         CATransaction.commit()
@@ -1086,8 +1486,24 @@ final class PetLayerView: NSView {
 private struct EyeLayers {
     let container = CALayer()
     let iris = CAShapeLayer()
+    /// The water line along the lower lid when the eyes well up.
+    let well = CAShapeLayer()
     let shine = CAShapeLayer()
     let arc = CAShapeLayer()
 
-    var all: [CALayer] { [container, iris, shine, arc] }
+    var all: [CALayer] { [container, iris, well, shine, arc] }
+}
+
+/// What the looping parts of a feeling were started for, so a re-render
+/// with the same feeling doesn't restart them mid-loop.
+private struct FeelingLoops: Equatable {
+    var move: Bool
+    var tremble: Double
+    var sobbing: Bool
+    /// 0 none, 1 falling, 2 streaming.
+    var tearBand: Int
+    var streamPaths: [CGPath]
+    var rain: Bool
+    var pain: Bool
+    var glow: Bool
 }

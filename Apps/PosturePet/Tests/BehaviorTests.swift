@@ -51,7 +51,7 @@ struct BehaviorTests {
         var director = BehaviorDirector(seed: 7)
         var history: [PetAct] = []
         for step in 0..<400 {
-            guard let act = director.pick(.idle(.happy), now: Double(step) * 1000) else {
+            guard let act = director.pick(.idle(.happy, .mild), now: Double(step) * 1000) else {
                 Issue.record("No act")
                 return
             }
@@ -77,7 +77,7 @@ struct BehaviorTests {
         var rollTimes: [Double] = []
         var now = 0.0
         while now < 3000 {
-            if director.pick(.idle(.happy), now: now) == .roll {
+            if director.pick(.idle(.happy, .mild), now: now) == .roll {
                 rollTimes.append(now)
             }
             now += 5
@@ -174,15 +174,17 @@ struct BehaviorTests {
 
     @Test(arguments: PetMood.allCases)
     func eachMoodHasManyLines(_ mood: PetMood) {
-        #expect(Set(PetLines.pool(for: mood, hour: 10)).count >= 8)
-        #expect(PetLines.pool(for: mood, hour: 10).allSatisfy { $0.count <= 28 }, "Fits the bubble")
+        #expect(Set(PetLines.pool(for: mood, rung: .mild, hour: 10)).count >= 8)
+        for rung in Rung.allCases {
+            #expect(PetLines.pool(for: mood, rung: rung, hour: 10).allSatisfy { $0.count <= 28 }, "Fits the bubble")
+        }
     }
 
     @Test func linesNeverRepeatBackToBack() {
         var rotator = PetLines.Rotator(seed: 1)
         var last = ""
         for _ in 0..<200 {
-            let line = rotator.next(from: PetLines.pool(for: .happy, hour: 9))
+            let line = rotator.next(from: PetLines.pool(for: .happy, rung: .mild, hour: 9))
             #expect(line != last)
             last = line
         }

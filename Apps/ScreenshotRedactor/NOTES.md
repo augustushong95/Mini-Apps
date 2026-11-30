@@ -15,17 +15,19 @@ v1 is written, apart from the device checks below.
   - Open Image…, dropping a file on the panel, and Redact Clipboard Image.
 - **Preview card:** Copy, drag, Save, Edit, Move original to Trash, and a pager for ⌘⇧3 on several displays.
 - **Editor:** click a box to toggle it, drag to draw a new box, move and resize the boxes you drew, hold ⌥ to see under the boxes, a sidebar, undo and redo, and keyboard shortcuts.
-- **Also built:** menu bar panel, Settings (5 tabs), onboarding, Pro and the 5-a-day free limit.
+- **Cover styles:** Solid (black, graphite or white), Blur, Mosaic and Patchwork (쪽무늬 / 조각보). The default style is set in Settings › Style; one capture's style can be changed from its ⋯ menu or in the editor.
+- **Also built:** menu bar panel, Settings (6 tabs), onboarding, Pro and the 5-a-day free limit.
 
-`make build` is clean with no warnings. `make test` runs 104 tests for this app, plus Posture Pet's.
+`make build` is clean with no warnings. `make test` runs 110 tests for this app, plus Posture Pet's.
 
-**Shared code.** `StatusItemController`, `ClosureMenuItem`, `FloatingPanel`, `PanelController`, `PanelPlacement`, `ProStore` and `DebugFiles` now also live in MenuBarKit, made public, and this app uses those copies. Posture Pet still has its own identical types, which take precedence inside Posture Pet. Another session was working on Posture Pet, so its files weren't touched. To finish the move, delete Posture Pet's copies and add `productID:` to its `ProStore()` call.
+**Shared code.** `StatusItemController`, `ClosureMenuItem`, `FloatingPanel`, `PanelController`, `PanelPlacement`, `ProStore` and `DebugFiles` live in MenuBarKit, made public, and both apps use those copies (Posture Pet's local duplicates are gone).
 
 ## What the tests prove
 
 - **Every secret is fully covered.** Planted secrets on generated screenshots (terminal, code editor, chat, web form, log) are drawn in light and dark mode, in SF Mono, Menlo and SF Pro, at 1× and 2×. Every pixel of each secret's glyphs must end up inside a box, after a real Vision scan.
 - **No false positives.** A clean screenshot (Swift code, git SHAs, dates, versions, prices, paths) produces zero boxes.
 - **Large images are handled.** A 5K screenshot, a tall scrolling capture, and long lines crossing tile seams are all fully covered. The 5K scan takes ≤ 1.5 s.
+- **No style keeps anything from underneath.** For every style, two images that differ only inside a box render bit-identically, and every covered pixel is opaque.
 - **The output is clean.** The copied or exported PNG has only image, colour and resolution chunks: no EXIF, text or timestamp chunks. Pixels outside the boxes are bit-identical to the original.
 
 ## Findings that shaped the code
@@ -33,7 +35,9 @@ v1 is written, apart from the device checks below.
 - **Vision has a size limit.** It reads nothing once text is smaller than about 1/120 of the image's longest side. 13 pt text at 1× is lost beyond about 1,920 px, and 12 pt text at 2× is lost at 5K. Downscaling keeps that ratio, so it doesn't help. Large images are therefore read in overlapping tiles (1,280 px at 1×, 2,048 px at 2×, chosen from the image's DPI). Duplicate or broken readings are merged (`LineStitcher`).
 - **Vision's boxes cover whole words.** `boundingBox(for:)` snaps every range to whole words, so the box for `AKIA…` inside `KEY_ID=AKIA…` would cover the whole word. `TextExtent` estimates the part inside the word, erring towards covering more. The ink check (`InkRefiner`) then grows each box until no glyph is cut, and padding stops at the next letter.
 - **URL resource values are cached.** `URL` caches resource values, so file identity and size are always read fresh (`freshResourceValues`). Otherwise a replaced original could be moved to the Trash.
+- **Blur and mosaic are made from scratch.** A real blur or mosaic of text can be reversed. `CoverPainter` draws random fake word shapes, or a head shape for faces, in the colours found *around* each box, then blurs or pixelates them. The randomness is seeded by the box's id, so a cover looks the same every time.
 - **The original is not deleted.** Only "Move original to Trash" is offered, and only if the file ID and modification date still match.
+- **StoreKit's queues can lag or drop transactions.** On some macOS builds a purchase takes a moment to reach `Transaction.currentEntitlements` (or never does in the local test environment), while `Transaction.updates` sees it. `ProStore` therefore tracks ownership from both, and the purchase test retries buying a few times before failing.
 
 ## Device checklist (needs you)
 

@@ -53,6 +53,14 @@ final class RedactionCanvasView: NSView {
     private var gesture: Gesture?
     private var trackingArea: NSTrackingArea?
 
+    /// Blur, mosaic and patchwork covers, made once per box, place and style.
+    private struct CoverKey: Hashable {
+        let id: UUID
+        let x: CGFloat, y: CGFloat, width: CGFloat, height: CGFloat
+        let style: CoverStyle
+    }
+    private var covers: [CoverKey: NSImage] = [:]
+
     init(model: EditorModel) {
         self.model = model
         originalImage = NSImage(cgImage: model.document.image, size: model.document.pixelSize)
@@ -126,8 +134,7 @@ final class RedactionCanvasView: NSView {
                     rect.fill(using: .sourceOver)
                     stroke(rect, color: categoryColor(box), dashed: false, width: 1.5)
                 } else {
-                    fill.setFill()
-                    rect.fill(using: .sourceOver)
+                    drawCover(box, in: rect, fill: fill)
                     if document.style.showsLabels { drawLabelInside(box, rect: rect) }
                 }
             } else {
@@ -148,6 +155,29 @@ final class RedactionCanvasView: NSView {
             NSColor.controlAccentColor.withAlphaComponent(0.15).setFill()
             rect.fill(using: .sourceOver)
             stroke(rect, color: .controlAccentColor, dashed: true, width: 1.5)
+        }
+    }
+
+    /// The same cover the export gets, so what you see is what you copy.
+    private func drawCover(_ box: RedactionBox, in canvasRect: NSRect, fill: NSColor) {
+        let style = document.style.cover
+        let pixels = BoxGeometry.outwardIntegral(box.rect).intersection(CGRect(origin: .zero, size: document.pixelSize))
+        guard style != .solid, !pixels.isNull, !pixels.isEmpty else {
+            fill.setFill()
+            canvasRect.fill(using: .sourceOver)
+            return
+        }
+        let key = CoverKey(id: box.id, x: pixels.minX, y: pixels.minY, width: pixels.width, height: pixels.height, style: style)
+        if covers[key] == nil {
+            if covers.count > 300 { covers.removeAll() }
+            covers[key] = CoverPainter.cover(for: pixels, box: box, in: document.image, style: style, scale: document.dpi / 72)
+                .map { NSImage(cgImage: $0, size: pixels.size) }
+        }
+        if let cover = covers[key] {
+            cover.draw(in: geometry.toCanvas(pixels), from: .zero, operation: .copy, fraction: 1, respectFlipped: true, hints: [.interpolation: NSNumber(value: NSImageInterpolation.high.rawValue)])
+        } else {
+            NSColor.black.setFill()
+            canvasRect.fill(using: .sourceOver)
         }
     }
 
@@ -206,13 +236,19 @@ final class RedactionCanvasView: NSView {
     private func drawLabelInside(_ box: RedactionBox, rect: NSRect) {
         let fontSize = min(rect.height * 0.5, 13)
         guard fontSize >= 7 else { return }
+        let solid = document.style.cover == .solid
         let attributes: [NSAttributedString.Key: Any] = [
             .font: NSFont.systemFont(ofSize: fontSize, weight: .medium),
-            .foregroundColor: NSColor(cgColor: document.style.color.labelColor) ?? .white,
+            .foregroundColor: solid ? (NSColor(cgColor: document.style.color.labelColor) ?? .white) : NSColor.white,
         ]
         let string = NSAttributedString(string: box.label.lowercased(), attributes: attributes)
         let size = string.size()
         guard size.width + fontSize <= rect.width else { return }
+        if !solid {
+            let pill = NSRect(x: rect.minX + fontSize * 0.25, y: rect.midY - size.height / 2 - 1, width: size.width + fontSize * 0.7, height: size.height + 2)
+            NSColor(srgbRed: 0.08, green: 0.08, blue: 0.1, alpha: 0.72).setFill()
+            NSBezierPath(roundedRect: pill, xRadius: pill.height / 2, yRadius: pill.height / 2).fill()
+        }
         string.draw(at: NSPoint(x: rect.minX + fontSize * 0.5, y: rect.midY - size.height / 2))
     }
 

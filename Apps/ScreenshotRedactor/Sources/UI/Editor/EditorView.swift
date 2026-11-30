@@ -37,6 +37,7 @@ struct EditorView: View {
         hasher.combine(model.hoveredID)
         hasher.combine(model.isPeeking)
         hasher.combine(model.zoom)
+        hasher.combine(model.document.style.cover)
         hasher.combine(model.document.style.color)
         hasher.combine(model.document.style.showsLabels)
         return hasher.finalize()
@@ -82,6 +83,12 @@ private struct EditorToolbar: View {
             .labelsHidden()
             .fixedSize()
             .help("Fit (⌘0) · Actual Size (⌘1)")
+
+            CoverStyleMenu(document: document)
+                .pickerStyle(.menu)
+                .labelsHidden()
+                .fixedSize()
+                .help("How covered areas look in this image")
 
             Spacer(minLength: 8)
 

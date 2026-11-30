@@ -40,6 +40,9 @@ final class PetEngine {
     // MARK: Published state
 
     private(set) var mood: PetMood = .happy
+    /// How strongly Mochi feels its mood right now (drives its pose, lines
+    /// and idle acts).
+    private(set) var feeling: Rung = .mild
     private(set) var pose = PetPose()
     private(set) var posture = PostureReading.unknown
     private(set) var today: DayRecord
@@ -101,9 +104,16 @@ final class PetEngine {
     @ObservationIgnored private var director = BehaviorDirector()
     @ObservationIgnored private var lines = PetLines.Rotator()
     @ObservationIgnored private var lineMood: PetMood?
+    @ObservationIgnored private var lineFeeling: Rung?
     @ObservationIgnored private var lineChangedAt = Date.distantPast
     @ObservationIgnored private var eventLineUntil: Date?
     @ObservationIgnored private var tapTimes: [Date] = []
+    /// This slump's posture bubble has been shown (see `PetBrain.FeelingInputs`).
+    @ObservationIgnored private var slumpNoticed = false
+    /// The strongest distress of the current slump or overdue break, so the
+    /// relief when it's fixed matches how bad it got, not the mild step the
+    /// feeling drops to while the head is already coming back up.
+    @ObservationIgnored private var distressPeak: Rung = .mild
     /// Greetings that wait until the user is back at the Mac.
     @ObservationIgnored private var welcomeBackPending = false
     @ObservationIgnored private var goodMorningPending = false
@@ -186,7 +196,7 @@ final class PetEngine {
             motionLive: motion.isLive,
             postureKnown: posture.state != .unknown
         )
-        isLate = PetBrain.isLate(now, windDownMinutes: settings.windDownMinutes)
+        isLate = PetBrain.isLate(now, windDownMinutes: settings.windDownMinutes) && !ignoresLateness
 
         // A late tick with input during the gap and no sleep was a delayed
         // timer (App Nap), not time away.
@@ -259,17 +269,47 @@ final class PetEngine {
             interval: breaks.interval
         )
         let newMood = PetBrain.mood(inputs)
-        if newMood != mood {
+        let moodChanged = newMood != mood
+        if moodChanged {
             if newMood == .sick { react(to: .feltSick) }
             mood = newMood
+        }
+        let newFeeling = PetBrain.rung(feelingInputs, previous: feeling)
+        let feelingChanged = newFeeling != feeling
+        feeling = newFeeling
+        if newMood.isDistress, !posture.isRecovering {
+            distressPeak = max(distressPeak, newFeeling)
+        } else if !newMood.isDistress {
+            distressPeak = .mild
+        }
+        if moodChanged || feelingChanged {
             updateLine()
         }
         updatePose()
     }
 
+    /// Everything `PetBrain.rung` reads, from the engine's current state.
+    private var feelingInputs: PetBrain.FeelingInputs {
+        PetBrain.FeelingInputs(
+            mood: mood,
+            slouchDuration: posture.state == .slouching ? posture.slouchDuration : 0,
+            recovering: posture.isRecovering,
+            slumpNoticed: slumpNoticed,
+            overdueSeconds: max(0, breaks.sittingSeconds - breaks.interval),
+            sittingSeconds: breaks.sittingSeconds,
+            interval: breaks.interval,
+            minutesLate: PetBrain.minutesLate(clock.now, windDownMinutes: settings.windDownMinutes),
+            happiness: happiness,
+            streak: streak,
+            metBreakGoal: today.breaks >= PetBrain.breakGoal,
+            isQuiet: quiet.isQuiet,
+            gentle: settings.gentleExpressions
+        )
+    }
+
     private func updatePose() {
         let mirror = isPostureSuspended ? nil : posture.mirror
-        let newPose = mood.pose(stage: pet.stage, posture: mirror).quantized
+        let newPose = mood.pose(stage: pet.stage, posture: mirror, rung: feeling).quantized
         if newPose != pose {
             pose = newPose
         }
@@ -311,7 +351,12 @@ final class PetEngine {
                 // The user isn't here to see it; say hello when they're back.
                 welcomeBackPending = counted
             } else if kind == .manual {
-                react(to: .breakTaken)
+                // Mood and feeling still hold what the break fixed.
+                if mood == .tired || mood == .sick {
+                    react(to: .relieved(distressPeak))
+                } else {
+                    react(to: .breakTaken)
+                }
             }
         }
     }
@@ -405,10 +450,11 @@ final class PetEngine {
             return
         }
         eventLineUntil = nil
-        guard mood != lineMood || now.timeIntervalSince(lineChangedAt) >= 90 || line.isEmpty else { return }
+        guard mood != lineMood || feeling != lineFeeling || now.timeIntervalSince(lineChangedAt) >= 90 || line.isEmpty else { return }
         let hour = Calendar.current.component(.hour, from: clock.now)
-        line = lines.next(from: PetLines.pool(for: mood, hour: hour))
+        line = lines.next(from: PetLines.pool(for: mood, rung: feeling, hour: hour))
         lineMood = mood
+        lineFeeling = feeling
         lineChangedAt = now
     }
 
@@ -459,6 +505,9 @@ final class PetEngine {
                 state.nudges.invitesThisCycle += 1
             }
         }
+        if kind == .posture {
+            slumpNoticed = true
+        }
         onNudge?(kind)
     }
 
@@ -499,7 +548,8 @@ final class PetEngine {
                 if reading.state == .slouching {
                     react(to: .slumpStarted)
                 } else if wasSlouching, reading.state == .upright {
-                    react(to: .satUp)
+                    react(to: .relieved(distressPeak))
+                    slumpNoticed = false
                 }
                 updateMood()
             } else {
@@ -513,6 +563,7 @@ final class PetEngine {
         case .disconnected, .stalled, .stopped:
             classifier?.reset()
             posture = .unknown
+            slumpNoticed = false
             if event == .disconnected, isOnboarded {
                 react(to: .airPodsDisconnected)
             }
@@ -683,9 +734,22 @@ final class PetEngine {
         })
     }
 
+    private var ignoresLateness: Bool {
+        #if DEBUG
+        debugIgnoresLateness
+        #else
+        false
+        #endif
+    }
+
     // MARK: Debug
 
     #if DEBUG
+    /// The AirPods demo shows daytime behaviour whatever the hour. Never saved.
+    var debugIgnoresLateness = false {
+        didSet { tick() }
+    }
+
     func setTimeScale(_ scale: Double) {
         clock.setScale(scale)
         lastAccounting = nil

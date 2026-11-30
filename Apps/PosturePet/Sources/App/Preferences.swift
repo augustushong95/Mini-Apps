@@ -31,6 +31,12 @@ final class Preferences {
         didSet { defaults.set(soundsEnabled, forKey: Keys.sounds) }
     }
 
+    /// Gentle expressions: Mochi's distress stops short of streaming tears
+    /// and wailing.
+    var gentleExpressions: Bool {
+        didSet { defaults.set(gentleExpressions, forKey: Keys.gentleExpressions) }
+    }
+
     /// Manual quiet ("Quiet for 1 hour") ends at this time.
     var quietUntil: Date? {
         didSet { defaults.set(quietUntil, forKey: Keys.quietUntil) }
@@ -53,6 +59,7 @@ final class Preferences {
         desktopPetEnabled = defaults.bool(forKey: Keys.desktopPet)
         hideDesktopPetWhenQuiet = defaults.bool(forKey: Keys.hideWhenQuiet)
         soundsEnabled = defaults.bool(forKey: Keys.sounds)
+        gentleExpressions = defaults.bool(forKey: Keys.gentleExpressions)
         quietUntil = defaults.object(forKey: Keys.quietUntil) as? Date
     }
 
@@ -76,7 +83,7 @@ final class Preferences {
 
     func resetAll() {
         for key in [Keys.breakMinutes, Keys.sensitivity, Keys.windDown, Keys.desktopPet, Keys.hideWhenQuiet,
-                    Keys.sounds, Keys.quietUntil, Keys.desktopPetPositions] {
+                    Keys.sounds, Keys.gentleExpressions, Keys.quietUntil, Keys.desktopPetPositions] {
             defaults.removeObject(forKey: key)
         }
         breakMinutes = defaults.integer(forKey: Keys.breakMinutes)
@@ -85,6 +92,7 @@ final class Preferences {
         desktopPetEnabled = defaults.bool(forKey: Keys.desktopPet)
         hideDesktopPetWhenQuiet = defaults.bool(forKey: Keys.hideWhenQuiet)
         soundsEnabled = defaults.bool(forKey: Keys.sounds)
+        gentleExpressions = defaults.bool(forKey: Keys.gentleExpressions)
         quietUntil = nil
     }
 
@@ -95,6 +103,7 @@ final class Preferences {
         static let desktopPet = "desktopPetEnabled"
         static let hideWhenQuiet = "hideDesktopPetWhenQuiet"
         static let sounds = "soundsEnabled"
+        static let gentleExpressions = "gentleExpressions"
         static let quietUntil = "quietUntil"
         static let desktopPetPositions = "desktopPetPositions"
     }

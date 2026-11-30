@@ -8,16 +8,21 @@ nonisolated struct PetFace: Equatable, Sendable {
     var gaze: CGVector?
     var mouth: PetPose.MouthStyle?
     var blush: Double?
+    var brows: PetPose.BrowStyle?
+    var tears: Double?
 
     init(
         eyes: PetPose.EyeStyle? = nil, openness: Double? = nil, gaze: CGVector? = nil,
-        mouth: PetPose.MouthStyle? = nil, blush: Double? = nil
+        mouth: PetPose.MouthStyle? = nil, blush: Double? = nil,
+        brows: PetPose.BrowStyle? = nil, tears: Double? = nil
     ) {
         self.eyes = eyes
         self.openness = openness
         self.gaze = gaze
         self.mouth = mouth
         self.blush = blush
+        self.brows = brows
+        self.tears = tears
     }
 
     func applied(to pose: PetPose) -> PetPose {
@@ -27,6 +32,8 @@ nonisolated struct PetFace: Equatable, Sendable {
         if let gaze { pose.gaze = gaze }
         if let mouth { pose.mouth = mouth }
         if let blush { pose.blush = blush }
+        if let brows { pose.brows = brows }
+        if let tears { pose.tears = tears }
         return pose
     }
 }
@@ -62,11 +69,19 @@ nonisolated enum BodyMotion: Equatable, Sendable {
     case lean(angle: Double, duration: Double)
     /// A tiny startled jump.
     case jolt
+    /// Sobbing hiccups: quick little squashes.
+    case hiccup(count: Int, duration: Double)
 }
 
 /// A short-lived effect drawn around Mochi's head.
 nonisolated enum PetEffect: String, CaseIterable, Sendable {
     case hearts, notes, exclaim, question, puff, sleepBubble, sparkles, zzz, sweat
+    /// A burst of colourful confetti.
+    case confetti
+    /// Tears flying from both eyes.
+    case tearBurst
+    /// A rainbow arching over Mochi.
+    case rainbow
 }
 
 nonisolated struct Timed<Value: Sendable & Equatable>: Sendable, Equatable {
@@ -123,6 +138,12 @@ nonisolated enum PetAct: String, CaseIterable, Sendable {
     case perkUp, puzzled
     // Morning, growth
     case goodMorning, grow
+    // Aching and crying
+    case wince, groan, sob, wail, sniffleCry, shiverCry
+    // Relief
+    case phew, relievedSmile, bigRelief, happyTears
+    // Pure joy
+    case jumpForJoy, partyDance, rainbow
 
     var script: ActScript {
         let up = CGVector(dx: 0, dy: 1)
@@ -399,6 +420,87 @@ nonisolated enum PetAct: String, CaseIterable, Sendable {
                              faces: [Timed(0, PetFace(eyes: .star, mouth: .grin))],
                              motions: [Timed(0.2, .hop(height: 0.12, duration: 0.6))],
                              effects: [Timed(0, .sparkles), Timed(0.8, .hearts)])
+
+        // MARK: Aching and crying
+        case .wince:
+            return ActScript(duration: 1.4,
+                             faces: [Timed(0, PetFace(eyes: .squeeze, mouth: .grit, brows: .pained)),
+                                     Timed(1.0, PetFace(openness: 0.45, mouth: .grit, brows: .pained))],
+                             motions: [Timed(0, .jolt), Timed(0.1, .shiver(duration: 0.55))],
+                             effects: [Timed(0.15, .sweat)],
+                             cooldown: 6)
+        case .groan:
+            return ActScript(duration: 2.3,
+                             faces: [Timed(0, PetFace(openness: 0.35, mouth: .wobble, brows: .pained)),
+                                     Timed(1.2, PetFace(eyes: .squeeze, mouth: .grit, brows: .pained))],
+                             motions: [Timed(0, .sink(depth: 0.09, hold: 0.9))],
+                             effects: [Timed(0.45, .puff)])
+        case .sob:
+            return ActScript(duration: 3.2,
+                             faces: [Timed(0, PetFace(eyes: .crying, mouth: .sob, brows: .sad, tears: 1))],
+                             motions: [Timed(0, .hiccup(count: 3, duration: 1.4)), Timed(1.6, .hiccup(count: 2, duration: 1.1))],
+                             effects: [Timed(0.25, .tearBurst), Timed(1.7, .tearBurst)])
+        case .wail:
+            return ActScript(duration: 3.2,
+                             faces: [Timed(0, PetFace(eyes: .crying, mouth: .wail, brows: .sad, tears: 1))],
+                             motions: [Timed(0, .stretchTall(amount: 0.08, hold: 1.8)), Timed(0.3, .shiver(duration: 1.6))],
+                             effects: [Timed(0.2, .tearBurst), Timed(1.2, .tearBurst), Timed(2.2, .tearBurst)],
+                             cooldown: 30)
+        case .sniffleCry:
+            return ActScript(duration: 2.2,
+                             faces: [Timed(0, PetFace(eyes: .teary, mouth: .pout, brows: .sad, tears: 0.65)),
+                                     Timed(1.2, PetFace(eyes: .teary, mouth: .bigFrown, brows: .sad, tears: 0.65))],
+                             effects: [Timed(0.9, .tearBurst)])
+        case .shiverCry:
+            return ActScript(duration: 2.0,
+                             faces: [Timed(0, PetFace(eyes: .teary, mouth: .wobble, brows: .worried, tears: 0.55))],
+                             motions: [Timed(0, .shiver(duration: 1.7))])
+
+        // MARK: Relief
+        case .phew:
+            return ActScript(duration: 1.9,
+                             faces: [Timed(0, PetFace(eyes: .closed, mouth: .oh, brows: .worried)),
+                                     Timed(0.9, PetFace(eyes: .happy, mouth: .smile, brows: PetPose.BrowStyle.none))],
+                             effects: [Timed(0.35, .puff)])
+        case .relievedSmile:
+            return ActScript(duration: 1.8,
+                             faces: [Timed(0, PetFace(eyes: .happy, mouth: .smile, blush: 1, brows: .joyful, tears: 0))],
+                             effects: [Timed(0.2, .sparkles)])
+        case .bigRelief:
+            return ActScript(duration: 3.2,
+                             faces: [Timed(0, PetFace(eyes: .teary, mouth: .wobble, brows: .worried, tears: 0.5)),
+                                     Timed(1.0, PetFace(eyes: .happy, mouth: .beam, blush: 1, brows: .joyful, tears: 0))],
+                             motions: [Timed(0, .sink(depth: 0.1, hold: 0.45)), Timed(1.0, .hop(height: 0.18, duration: 0.7)),
+                                       Timed(1.8, .turn(duration: 0.8))],
+                             effects: [Timed(0.3, .puff), Timed(1.0, .sparkles), Timed(1.8, .hearts)])
+        case .happyTears:
+            return ActScript(duration: 2.8,
+                             faces: [Timed(0, PetFace(eyes: .happy, mouth: .beam, blush: 1, brows: .joyful, tears: 0.6))],
+                             motions: [Timed(0.2, .hop(height: 0.1, duration: 0.55)), Timed(0.9, .rock(angle: 5, swings: 4, duration: 1.6))],
+                             effects: [Timed(0.3, .tearBurst), Timed(1.0, .hearts)])
+
+        // MARK: Pure joy
+        case .jumpForJoy:
+            return ActScript(duration: 2.4,
+                             faces: [Timed(0, PetFace(eyes: .star, mouth: .beam, blush: 1, brows: .joyful))],
+                             motions: [Timed(0, .hop(height: 0.24, duration: 0.85)), Timed(0.12, .roll(duration: 0.75)),
+                                       Timed(1.1, .hop(height: 0.1, duration: 0.5))],
+                             effects: [Timed(0.15, .confetti), Timed(0.7, .sparkles)],
+                             cooldown: 20)
+        case .partyDance:
+            return ActScript(duration: 3.2,
+                             faces: [Timed(0, PetFace(eyes: .happy, mouth: .beam, blush: 1))],
+                             motions: [Timed(0, .rock(angle: 12, swings: 8, duration: 3.2)),
+                                       Timed(0.4, .hop(height: 0.08, duration: 0.45)), Timed(1.4, .hop(height: 0.08, duration: 0.45)),
+                                       Timed(2.4, .hop(height: 0.08, duration: 0.45))],
+                             effects: [Timed(0.2, .notes), Timed(1.2, .confetti), Timed(2.0, .notes)],
+                             cooldown: 45)
+        case .rainbow:
+            return ActScript(duration: 3.0,
+                             faces: [Timed(0, PetFace(eyes: .heart, mouth: .beam, blush: 1, brows: .joyful))],
+                             motions: [Timed(0, .float(height: 0.06, duration: 2.8))],
+                             effects: [Timed(0.2, .rainbow), Timed(1.2, .hearts)],
+                             cooldown: 60)
         }
     }
 }

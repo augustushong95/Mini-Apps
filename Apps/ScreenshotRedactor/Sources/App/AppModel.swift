@@ -120,6 +120,7 @@ final class AppModel {
         allowance.isUnlimited = pro.isPro
         panelModel.isPro = pro.isPro
         panelModel.shortcut = preferences.hotKey
+        _ = preferences.coverStyle
         _ = preferences.boxColor
         _ = preferences.showsLabels
         library.applyStyle()

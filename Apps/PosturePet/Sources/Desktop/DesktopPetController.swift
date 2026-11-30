@@ -56,8 +56,9 @@ final class DesktopPetController {
         panel.frame.insetBy(dx: 14, dy: 10)
     }
 
-    func apply(_ pose: PetPose, mood: PetMood) {
+    func apply(_ pose: PetPose, mood: PetMood, rung: Rung) {
         petView.mood = mood
+        petView.rung = rung
         petView.basePose = pose
     }
 
@@ -153,6 +154,11 @@ final class DesktopPetView: NSView {
     var mood: PetMood {
         get { pet.mood }
         set { pet.mood = newValue }
+    }
+
+    var rung: Rung {
+        get { pet.rung }
+        set { pet.rung = newValue }
     }
 
     private let pet: PetLayerView

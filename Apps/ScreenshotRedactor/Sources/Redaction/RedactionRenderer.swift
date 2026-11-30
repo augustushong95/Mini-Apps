@@ -4,8 +4,7 @@ import CoreText
 import ImageIO
 import UniformTypeIdentifiers
 
-/// The colour of the boxes. Always solid: blurred or pixelated text can be
-/// reconstructed, a filled box can't.
+/// The colour of solid boxes.
 nonisolated enum BoxColor: String, CaseIterable, Codable, Sendable {
     case black
     case graphite
@@ -37,15 +36,19 @@ nonisolated enum BoxColor: String, CaseIterable, Codable, Sendable {
 }
 
 nonisolated struct RenderStyle: Equatable, Sendable {
+    var cover: CoverStyle = .solid
+    /// For `.solid` covers.
     var color: BoxColor = .black
     /// Writes what each box hides ("email") inside it, when it fits.
     var showsLabels = false
 }
 
 /// Draws the redacted image: a new bitmap with the original's pixels and
-/// solid boxes on top, then encodes it as a fresh PNG with no metadata.
+/// covers on top, then encodes it as a fresh PNG with no metadata.
 nonisolated enum RedactionRenderer {
-    static func render(_ image: CGImage, boxes: [RedactionBox], style: RenderStyle) -> CGImage? {
+    /// - Parameter scale: pixels per point of `image` (its dpi / 72), so
+    ///   blur, mosaic and patchwork match the size of the text.
+    static func render(_ image: CGImage, boxes: [RedactionBox], style: RenderStyle, scale: CGFloat = 2) -> CGImage? {
         let width = image.width, height = image.height
         guard width > 0, height > 0 else { return nil }
 
@@ -67,21 +70,30 @@ nonisolated enum RedactionRenderer {
         context.draw(image, in: bounds)
 
         let covered = boxes.filter(\.isCovered)
-        // Exact, hard-edged boxes: no antialiasing, full replacement.
+        // Exact, hard-edged covers that replace every pixel: no
+        // antialiasing, and the copy blend mode so nothing shows through.
         context.setShouldAntialias(false)
         context.setBlendMode(.copy)
-        context.setFillColor(style.color.fill)
         for box in covered {
             let rect = BoxGeometry.outwardIntegral(box.rect).intersection(bounds)
             guard !rect.isNull, !rect.isEmpty else { continue }
-            context.fill(BoxGeometry.cgRect(fromTopLeft: rect, imageHeight: CGFloat(height)))
+            let target = BoxGeometry.cgRect(fromTopLeft: rect, imageHeight: CGFloat(height))
+            if style.cover != .solid,
+               let cover = CoverPainter.cover(for: rect, box: box, in: image, style: style.cover, scale: scale),
+               cover.width == Int(rect.width), cover.height == Int(rect.height) {
+                context.draw(cover, in: target)
+            } else {
+                // Solid, or a cover that couldn't be made: never leave it open.
+                context.setFillColor(style.cover == .solid ? style.color.fill : BoxColor.black.fill)
+                context.fill(target)
+            }
         }
 
         if style.showsLabels {
             context.setShouldAntialias(true)
             context.setBlendMode(.normal)
             for box in covered {
-                drawLabel(box.label.lowercased(), in: box.rect, imageHeight: CGFloat(height), color: style.color.labelColor, context: context)
+                drawLabel(box.label.lowercased(), in: box.rect, imageHeight: CGFloat(height), style: style, context: context)
             }
         }
         return context.makeImage()
@@ -96,22 +108,33 @@ nonisolated enum RedactionRenderer {
         return CGColorSpace(name: CGColorSpace.displayP3) ?? CGColorSpaceCreateDeviceRGB()
     }
 
-    private static func drawLabel(_ text: String, in rect: CGRect, imageHeight: CGFloat, color: CGColor, context: CGContext) {
-        let fontSize = min(rect.height * 0.5, 26)
+    /// The label inside a box: plain text on solid boxes, and on a small
+    /// dark pill over the softer styles so it reads on any pattern.
+    private static func drawLabel(_ text: String, in rect: CGRect, imageHeight: CGFloat, style: RenderStyle, context: CGContext) {
+        let fontSize = min(rect.height * 0.45, 24)
         guard fontSize >= 8, rect.width > fontSize * 2 else { return }
         let font = CTFontCreateUIFontForLanguage(.system, fontSize, nil) ?? CTFontCreateWithName("Helvetica" as CFString, fontSize, nil)
+        let color = style.cover == .solid ? style.color.labelColor : CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.95)
         let attributes: [NSAttributedString.Key: Any] = [
             NSAttributedString.Key(kCTFontAttributeName as String): font,
             NSAttributedString.Key(kCTForegroundColorAttributeName as String): color,
         ]
         let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: attributes))
-        let width = CTLineGetTypographicBounds(line, nil, nil, nil)
+        let width = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))
         let cgRect = BoxGeometry.cgRect(fromTopLeft: rect, imageHeight: imageHeight)
         let inset = fontSize * 0.5
-        guard width + inset * 2 <= Double(rect.width) else { return }
+        guard width + inset * 2 <= rect.width else { return }
         context.saveGState()
         context.clip(to: cgRect)
-        context.textPosition = CGPoint(x: cgRect.minX + inset, y: cgRect.midY - fontSize * 0.35)
+        if style.cover != .solid {
+            let pill = CGRect(x: cgRect.minX + inset * 0.5, y: cgRect.midY - fontSize * 0.75, width: width + inset * 1.4, height: fontSize * 1.5)
+            context.setFillColor(CGColor(srgbRed: 0.08, green: 0.08, blue: 0.1, alpha: 0.72))
+            context.addPath(CGPath(roundedRect: pill, cornerWidth: pill.height / 2, cornerHeight: pill.height / 2, transform: nil))
+            context.fillPath()
+            context.textPosition = CGPoint(x: pill.minX + inset * 0.7, y: cgRect.midY - fontSize * 0.35)
+        } else {
+            context.textPosition = CGPoint(x: cgRect.minX + inset, y: cgRect.midY - fontSize * 0.35)
+        }
         CTLineDraw(line, context)
         context.restoreGState()
     }
