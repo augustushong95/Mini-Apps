@@ -11,7 +11,7 @@ targets:
       base:
         PRODUCT_NAME: Posture Pet
         PRODUCT_MODULE_NAME: PosturePet
-        MARKETING_VERSION: "1.0.0"
+        MARKETING_VERSION: "1.0.1"
         CURRENT_PROJECT_VERSION: "1"
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.healthcare-fitness
         # Required by CMHeadphoneMotionManager; the app crashes without it.
