@@ -12,7 +12,7 @@ v1 is feature-complete in code, apart from the AirPods device check below:
 - Pro purchase.
 - Onboarding.
 
-`make build` is clean. `make test` runs 187 Posture Pet tests; all pass except `ProStoreTests.owningProUnlocksItAndARefundTakesItAway`, which also fails on a clean checkout of the last commit: the StoreKit test session's purchase never reaches `Transaction.currentEntitlements` on this Mac (macOS 27.2.1). Treat it as an environment issue until the TestFlight purchase check says otherwise.
+`make build` is clean. `make test` runs 205 Posture Pet tests; all pass as of 2026-12-04, including `ProStoreTests.owningProUnlocksItAndARefundTakesItAway`, which had failed on this Mac until today (the StoreKit test session's purchase never reached `Transaction.currentEntitlements` on macOS 27.2.1 — it works now).
 
 **Behavior:** Mochi has 60 short acts (`Pet/PetAct.swift`). `Pet/BehaviorDirector.swift` picks one per situation by weighted random choice: it never repeats any of the last 3, respects cooldowns, and keeps to face-only acts under Reduce Motion. Idle acts play every 12–35 s while Mochi is visible (more often at the strong and intense steps of a distress). Event reactions go through `PetEngine.react(to:)`. Lines rotate from `Pet/PetLines.swift`. `-RenderSnapshots` draws a contact sheet of every act (`Debug/acts-light.png`).
 
