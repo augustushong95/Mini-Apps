@@ -146,6 +146,7 @@ If step 3 shows short blue bars, run 10 more minutes with **Hold activity assert
 ## Running and debugging
 
 - `make build`, then run `.build/DerivedData/Build/Products/Debug/Posture Pet.app`, or open the workspace (`make open`) and run the PosturePet scheme. Xcode's Run action uses `PosturePet.storekit` for local purchase testing.
+- **First-launch test:** saved state lives outside the app, in `~/Library/Containers/com.miniapps.PosturePet`, so deleting or reinstalling the app keeps onboarding done. To start over: quit the app, delete that container, and run `tccutil reset All com.miniapps.PosturePet` so the motion prompt comes back. Launch the copy in `/Applications` directly; Launch Services also knows the build-folder copies.
 - In debug builds, right-click Mochi and choose **Debug**:
   - Sensor Lab;
   - a posture simulator (fake AirPods with pitch and roll sliders);
