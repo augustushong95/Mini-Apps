@@ -12,7 +12,7 @@ settings:
   base:
     # Set these once for all apps before the first App Store upload.
     # Bundle IDs can't be changed after an app is registered in App Store Connect.
-    DEVELOPMENT_TEAM: ""
+    DEVELOPMENT_TEAM: B5483636CN
     BUNDLE_ID_PREFIX: com.miniapps
 
     SWIFT_VERSION: "6.0"

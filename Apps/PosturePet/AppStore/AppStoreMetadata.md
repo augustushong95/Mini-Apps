@@ -13,7 +13,7 @@ Bundle ID: `com.miniapps.PosturePet` · SKU: `posturepet-1` · Primary language:
 | Primary category | Healthcare & Fitness |
 | Secondary category | Productivity |
 | Minimum macOS version | 14.0 |
-| Copyright | © 2026 Augustus Hong |
+| Copyright | © 2026 Chiemezie Gbughemobi |
 | Price | Free (with one-time Pro purchase) |
 
 ## Promotional Text (≤170 chars, editable anytime)
