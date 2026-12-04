@@ -10,6 +10,8 @@
 3. `xcrun notarytool submit upload.zip --keychain-profile POSTUREPET_NOTARY --wait` (keychain profile stored on this Mac; notarization took ~40 min that day)
 4. `xcrun stapler staple "Posture Pet.app"`, re-zip, verify `spctl -a -t exec -vv`.
 
+**DMG variant** (2026-12-04, what customers actually get): stage the stapled app with an `/Applications` symlink (`mkdir dmg-stage && cp -R "Posture Pet.app" dmg-stage/ && ln -s /Applications dmg-stage/Applications`), `hdiutil create -volname "Posture Pet" -srcfolder dmg-stage -format UDZO "Posture Pet 1.0.0.dmg"`, notarize the .dmg itself with notarytool, `xcrun stapler staple "Posture Pet 1.0.0.dmg"` (disk images can be stapled), then mount-and-`spctl` the app inside as the final check. Deliverable: `.build/Direct/Posture Pet 1.0.0.dmg` (SHA-256 `fda1d51b…e8d`). Direct-channel open decisions: hosting, auto-updates (Sparkle), and how Pro works outside the App Store (StoreKit IAP can't run in a Developer ID build).
+
 v1 is feature-complete in code, apart from the AirPods device check below:
 
 - Mochi in the menu bar and on the desktop.
