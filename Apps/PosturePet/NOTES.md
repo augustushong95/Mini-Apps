@@ -2,7 +2,13 @@
 
 ## Status (2026-12-04)
 
-**v1.0.0 (1) is uploaded and Waiting for Review** in App Store Connect (app ID 6842753879, bundle `com.miniapps.PosturePet`, team B5483636CN, listing name "Posture Pet - Sit with Mochi"). Submission assets live in `AppStore/` (metadata + privacy policy drafts); marketing screenshots are re-rendered in `.build/AppStore/` after any UI change with `-RenderAppStoreShots YES`. Still open while review runs: the AirPods background checklist below — if it fails, remove the version from review, fix, and resubmit as 1.0.1. A Developer ID + notarized direct-download build is planned for later (Hardened Runtime is already on).
+**v1.0.0 (1) is uploaded and Waiting for Review** in App Store Connect (app ID 6842753879, bundle `com.miniapps.PosturePet`, team B5483636CN, listing name "Posture Pet - Sit with Mochi"). Submission assets live in `AppStore/` (metadata + privacy policy drafts); marketing screenshots are re-rendered in `.build/AppStore/` after any UI change with `-RenderAppStoreShots YES`. Still open while review runs: the AirPods background checklist below — if it fails, remove the version from review, fix, and resubmit as 1.0.1. **Direct distribution (Developer ID) is also live**: the same 1.0.0 archive was signed with the Developer ID Application certificate, notarized and stapled — `.build/Direct/Posture Pet 1.0.0.zip` passes `spctl -a -t exec` (2026-12-04). Hardened Runtime is already on in the template.
+
+**Direct-build recipe** (after `make generate` and a fresh archive):
+1. `xcodebuild -exportArchive -archivePath … -exportOptionsPlist <method: developer-id, teamID: B5483636CN> -exportPath …` — or sign the archive's app directly: `codesign --force --deep --sign "Developer ID Application: Chiemezie Gbughemobi (B5483636CN)" --options runtime --timestamp --entitlements PosturePet.entitlements "Posture Pet.app"` (Xcode 26 cloud signing failed twice on 2026-12-04; local signing works).
+2. `ditto -c -k --keepParent "Posture Pet.app" upload.zip`
+3. `xcrun notarytool submit upload.zip --keychain-profile POSTUREPET_NOTARY --wait` (keychain profile stored on this Mac; notarization took ~40 min that day)
+4. `xcrun stapler staple "Posture Pet.app"`, re-zip, verify `spctl -a -t exec -vv`.
 
 v1 is feature-complete in code, apart from the AirPods device check below:
 
