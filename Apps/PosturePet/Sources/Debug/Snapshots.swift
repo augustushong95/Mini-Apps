@@ -333,7 +333,8 @@ enum Snapshots {
 
     private static func renderUI() {
         let (engine, pro, router, actions, preferences, folder) = makeDemoWorld()
-        let panel = PanelRootView(engine: engine, pro: pro, router: router, actions: actions)
+        let updates = AppStoreUpdates(appStoreID: "")
+        let panel = PanelRootView(engine: engine, pro: pro, updates: updates, router: router, actions: actions)
 
         for appearance in [NSAppearance.Name.aqua, .darkAqua] {
             let suffix = appearance == .aqua ? "light" : "dark"
@@ -350,7 +351,7 @@ enum Snapshots {
         // Settings with More open: the content must fit without scrolling,
         // which PanelRootView.maxContentHeight allows by growing the panel.
         render(
-            SettingsView(engine: engine, pro: pro, router: router, actions: actions, showsMore: true),
+            SettingsView(engine: engine, pro: pro, updates: updates, router: router, actions: actions, showsMore: true),
             size: NSSize(width: PanelRootView.size.width, height: PanelRootView.maxContentHeight),
             name: "panel-settings-more.png", appearance: .aqua
         )
@@ -386,6 +387,21 @@ enum Snapshots {
             BubbleView(nudge: Nudge(kind: .mood, title: "Feeling bouncy!"), pose: engine.pose, action: { _ in }, streams: false)
                 .padding(14),
             size: NSSize(width: 310, height: 160), name: "bubble-mood.png", appearance: .aqua
+        )
+
+        // The Settings card that says a new version is on the App Store.
+        render(
+            UpdateBanner(
+                update: AppStoreUpdates.Info(
+                    version: "1.1",
+                    notes: "Mochi found its voice — little chirps and lines of its own.\nWandering: the desktop Mochi now roams a little."
+                ),
+                onUpdate: {},
+                onSkip: {}
+            )
+            .padding(14),
+            size: NSSize(width: PanelRootView.size.width, height: 150),
+            name: "update-banner.png", appearance: .aqua
         )
 
         for game in ArcadeGame.allCases {
@@ -465,7 +481,7 @@ enum Snapshots {
                 engine.debugAddSitting(minutes: shot.extraSitting)
             }
             router.tab = shot.tab
-            let panel = PanelRootView(engine: engine, pro: pro, router: router, actions: actions)
+            let panel = PanelRootView(engine: engine, pro: pro, updates: AppStoreUpdates(appStoreID: ""), router: router, actions: actions)
             let canvas = AppStoreShotCanvas(headline: shot.headline, subhead: shot.subhead) { panel }
             render(canvas, size: NSSize(width: 1440, height: 900), name: shot.name, appearance: .aqua)
         }

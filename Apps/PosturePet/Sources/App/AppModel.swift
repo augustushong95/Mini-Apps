@@ -13,6 +13,7 @@ final class AppModel {
     let motion = MotionHub()
     let engine: PetEngine
     let pro = ProStore(productID: ProductIDs.pro)
+    let updates = AppStoreUpdates(appStoreID: ProductIDs.appStoreID)
     let router = PanelRouter()
 
     private let statusItem = StatusItemController(autosaveName: "PosturePet", placeholderSymbol: "leaf.fill")
@@ -116,6 +117,19 @@ final class AppModel {
             MainActor.assumeIsolated { self?.openPanel(tab: .settings) }
         })
 
+        // Noticing a new version on the App Store is a background nicety:
+        // the first check waits until launch settles, and waking the Mac is
+        // the other natural moment to look again.
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(8))
+            await self?.updates.checkIfDue()
+        }
+        observers.append(NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            _ = MainActor.assumeIsolated { Task { await self?.updates.checkIfDue() } }
+        })
+
         observeChanges { [weak self] in self?.updateDesktopPet() }
         observeChanges { [weak self] in self?.forwardReaction() }
     }
@@ -214,7 +228,7 @@ final class AppModel {
         let controller = PanelController(
             size: PanelRootView.size,
             content: PanelRootView(
-                engine: engine, pro: pro, router: router, actions: actions,
+                engine: engine, pro: pro, updates: updates, router: router, actions: actions,
                 onResize: { resizeBridge.resize?() }
             )
         )
@@ -492,6 +506,11 @@ final class AppModel {
         menu.addItem(.separator())
 
         menu.addItem(ClosureMenuItem("Settings…", key: ",") { [unowned self] in openPanel(tab: .settings) })
+        if !updates.appStoreID.isEmpty {
+            menu.addItem(ClosureMenuItem("Check for Updates…") { [unowned self] in
+                Task { await updates.checkNow() }
+            })
+        }
         menu.addItem(ClosureMenuItem("About \(AppInfo.name)") {
             NSApp.activate()
             NSApp.orderFrontStandardAboutPanel(nil)

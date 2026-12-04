@@ -68,6 +68,7 @@ extension View {
 struct PanelRootView: View {
     let engine: PetEngine
     let pro: ProStore
+    let updates: AppStoreUpdates
     @Bindable var router: PanelRouter
     let actions: PanelActions
     /// Called after the panel's ideal height changed, so the window can follow.
@@ -110,7 +111,7 @@ struct PanelRootView: View {
                     ArcadeListView(engine: engine, pro: pro, router: router, actions: actions)
                         .transition(.opacity)
                 case .settings:
-                    SettingsView(engine: engine, pro: pro, router: router, actions: actions)
+                    SettingsView(engine: engine, pro: pro, updates: updates, router: router, actions: actions)
                         .transition(.opacity)
                 }
             }

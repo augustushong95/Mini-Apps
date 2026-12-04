@@ -6,6 +6,7 @@ import SwiftUI
 struct SettingsView: View {
     let engine: PetEngine
     let pro: ProStore
+    let updates: AppStoreUpdates
     let router: PanelRouter
     let actions: PanelActions
 
@@ -13,9 +14,11 @@ struct SettingsView: View {
     @State private var confirmingReset = false
     @State private var showsMore: Bool
 
-    init(engine: PetEngine, pro: ProStore, router: PanelRouter, actions: PanelActions, showsMore: Bool = false) {
+    init(engine: PetEngine, pro: ProStore, updates: AppStoreUpdates,
+         router: PanelRouter, actions: PanelActions, showsMore: Bool = false) {
         self.engine = engine
         self.pro = pro
+        self.updates = updates
         self.router = router
         self.actions = actions
         _showsMore = State(initialValue: showsMore)
@@ -30,6 +33,18 @@ struct SettingsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Space.m) {
+                if let update = updates.available {
+                    UpdateBanner(
+                        update: update,
+                        onUpdate: { updates.openAppStorePage() },
+                        onSkip: {
+                            withAnimation(Theme.Motion.quick) {
+                                updates.skipCurrentVersion()
+                            }
+                        }
+                    )
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+                }
                 VStack(spacing: 0) {
                     SettingsRow("timer", "Break every") {
                         Picker("Break every", selection: Binding(
@@ -101,6 +116,10 @@ struct SettingsView: View {
                     more
                         .transition(.opacity.combined(with: .move(edge: .top)))
                 }
+                Text("Version \(currentVersion)")
+                    .font(.rounded(10))
+                    .foregroundStyle(.tertiary)
+                    .frame(maxWidth: .infinity)
             }
             .padding(14)
             .measuresPanelContent(for: .settings)
@@ -252,6 +271,50 @@ struct SettingsView: View {
     private func resetEverything() {
         engine.resetAllData()
         name = engine.pet.name
+    }
+
+    private var currentVersion: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1"
+    }
+}
+
+/// Says a newer Posture Pet is waiting on the App Store, with what changed
+/// and a way through. Installing itself stays with the App Store.
+struct UpdateBanner: View {
+    let update: AppStoreUpdates.Info
+    let onUpdate: () -> Void
+    let onSkip: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 10) {
+                Image(systemName: "arrow.down.circle.fill")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Theme.accent)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Version \(update.version) is out")
+                        .font(.rounded(12.5, .semibold))
+                    Text("Waiting on the App Store")
+                        .font(.rounded(10.5))
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 8)
+                Button("Skip", action: onSkip)
+                    .buttonStyle(.pill(.plain))
+                    .help("Not this one; it'll ask again next version")
+                Button("Update", action: onUpdate)
+                    .buttonStyle(.pill(.prominent))
+            }
+            if let notes = update.notes {
+                Text(notes)
+                    .font(.rounded(11))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(5)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .card(padding: 12)
+        .help("Updates install through the App Store")
     }
 }
 

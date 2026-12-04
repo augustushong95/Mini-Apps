@@ -12,3 +12,6 @@ DerivedData/
 xcuserdata/
 *.xcuserstate
 .swiftpm/
+
+# Signing material (CSR/certs live in the keychain, not the repo)
+Certificates/
