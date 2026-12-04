@@ -82,12 +82,24 @@ final class AppModel {
             togglePanel(from: .desktop)
         }
         desktopPet.menuProvider = { [unowned self] in makeMenu() }
+        desktopPet.wanderGate = { [unowned self] in
+            // Wandering is a delight, not a nudge: it runs while the user
+            // just watches the screen, and pauses only when the desktop is
+            // hidden or asleep (calls, full-screen apps, display asleep are
+            // all inside `quiet`). A struggling Mochi rests instead.
+            arcade == nil && onboarding == nil && !panel.isVisible && !bubbles.isVisible
+                && engine.hasEnergyToWander
+                && !engine.quiet.isQuiet
+                && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        }
+        desktopPet.startWandering()
 
         engine.onPoseChange = { [unowned self] pose, due in
             updateIcon()
             desktopPet.apply(pose, mood: engine.mood, rung: engine.feeling)
         }
         scheduleIconLife()
+        scheduleMoodVoice(initial: true)
         engine.onNudge = { [unowned self] kind in showBubble(kind) }
         engine.publishPose()
 
@@ -113,7 +125,17 @@ final class AppModel {
     private func updateIcon() {
         let pose = iconMoment ?? engine.pose
         let label = "\(AppInfo.name): \(engine.pet.name) is \(engine.mood.title.lowercased())"
-        statusItem.setImage(MenuBarIconRenderer.image(for: pose, badge: engine.breaks.phase != .sitting), accessibilityLabel: label)
+        // Sound waves while Mochi's voice plays; the waiting dot otherwise,
+        // or a tiny AirPods pair while they're connected.
+        let badge: MenuBarIconRenderer.Badge
+        if speakingUntil != nil {
+            badge = .waves
+        } else if engine.breaks.phase != .sitting {
+            badge = .dot
+        } else {
+            badge = engine.motion.connection == .connected ? .connected : .none
+        }
+        statusItem.setImage(MenuBarIconRenderer.image(for: pose, badge: badge), accessibilityLabel: label)
     }
 
     /// Every 20–40 s the menu bar Mochi blinks or glances to one side. Just a
@@ -234,14 +256,28 @@ final class AppModel {
         } else if !panel.isVisible {
             router.tab = .home
         }
-        let size = PanelRootView.size
+        // Place with the panel's real current size, so the open animation
+        // lands exactly where the panel will stay; a stale static size put
+        // most of the window off screen before the resize caught up.
+        let size = panel.panel.frame.size
         let origin: NSPoint
         if source == .desktop, desktopPet.isVisible {
-            origin = PanelPlacement.beside(desktopPet.petFrame, size: size)
+            let pet = desktopPet.petFrame
+            // Bottom-half Mochi: panel's bottom edge at its eye level, growing
+            // upward on resize. Top-half Mochi: the top edge. Left/right half:
+            // the panel goes to the other side, toward the screen's middle.
+            let eyeLevel = pet.minY + pet.height * 0.55
+            origin = PanelPlacement.beside(pet, size: size, eyeLevel: eyeLevel)
+            let visible = (NSScreen.screens.first { $0.frame.intersects(pet) } ?? NSScreen.main)?.visibleFrame
+            panel.resizeAnchor = pet.midY < (visible?.midY ?? pet.midY) ? .bottom : .top
         } else {
+            panel.resizeAnchor = .top
             origin = PanelPlacement.below(statusItem.screenFrame ?? PanelPlacement.fallbackAnchor(), size: size)
         }
         panel.show(at: origin)
+        #if DEBUG
+        DebugLog.log("[Panel] source=\(source) origin=(\(origin.x), \(origin.y)) size=(\(size.width), \(size.height))")
+        #endif
         updateBusy()
     }
 
@@ -259,14 +295,71 @@ final class AppModel {
     func showBubble(_ kind: NudgeKind) {
         guard arcade == nil, onboarding == nil, !panel.isVisible else { return }
         let nudge = Nudge(kind: kind, title: bubbleLines.next(from: PetLines.bubbleTitles(for: kind)))
-        if desktopPet.isVisible {
-            bubbles.show(nudge, pose: engine.pose, anchor: desktopPet.petFrame, fromMenuBar: false)
-        } else {
-            bubbles.show(nudge, pose: engine.pose, anchor: statusItem.screenFrame ?? PanelPlacement.fallbackAnchor(), fromMenuBar: true)
-        }
+        // Always under the menu bar icon. The desktop pet never gets a
+        // dialog beside it — out there Mochi talks with its voice and mouth
+        // only.
+        bubbles.show(nudge, pose: engine.pose, anchor: statusItem.screenFrame ?? PanelPlacement.fallbackAnchor())
+        speak(.nudge(kind))
         if kind == .breakInvite {
             engine.react(to: .breakDue)
         }
+    }
+
+    // MARK: Mochi's voice
+
+    private var moodVoiceTimer: Timer?
+    /// Until when Mochi's voice plays: the tray icon shows sound waves and
+    /// Mochi's mouth moves like it's talking for exactly that long.
+    private var speakingUntil: Date?
+
+    /// Plays a voice cue and shows the talking indicators for its duration.
+    /// The chirps are short; the indicators linger a little so they're
+    /// actually noticeable.
+    private func speak(_ cue: PetVoice.Cue) {
+        let duration = PetVoice.play(cue, enabled: engine.settings.soundsEnabled)
+        guard duration > 0 else { return }
+        let shown = max(duration, 0.7)
+        speakingUntil = Date.now.addingTimeInterval(shown)
+        desktopPet.talk(for: duration)
+        updateIcon()
+        DispatchQueue.main.asyncAfter(deadline: .now() + shown + 0.05) { [unowned self] in
+            self.speakingUntil = nil
+            self.updateIcon()
+        }
+    }
+
+    /// Mochi speaks up about how it feels every 9–18 minutes (3–5 after
+    /// launch, so it's heard early), filling the quiet stretches between
+    /// policy nudges. Voice only: no dialog, just the chirp and the mouth.
+    private func scheduleMoodVoice(initial: Bool = false) {
+        moodVoiceTimer?.invalidate()
+        let range: ClosedRange<TimeInterval> = initial ? 3 * 60 ... 5 * 60 : 9 * 60 ... 18 * 60
+        let timer = Timer(timeInterval: .random(in: range), repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.speakMood() }
+        }
+        timer.tolerance = 60
+        RunLoop.main.add(timer, forMode: .common)
+        moodVoiceTimer = timer
+    }
+
+    func speakMood() {
+        defer { scheduleMoodVoice() }
+        guard arcade == nil, onboarding == nil, !panel.isVisible else { return }
+        guard engine.isPresent, !engine.quiet.isQuiet, !engine.line.isEmpty else { return }
+        speak(.mood(engine.mood, engine.feeling))
+        #if DEBUG
+        DebugLog.log("[MoodVoice] spoke: \(engine.line)")
+        #endif
+    }
+
+    /// Moves the desktop pet (debug launch arguments drive it).
+    func debugMoveDesktopPet(to origin: NSPoint) {
+        desktopPet.move(to: origin)
+    }
+
+    /// Opens the re-centre window (debug launch arguments drive it).
+    func debugRecenter() {
+        recenter()
     }
 
     // MARK: Games

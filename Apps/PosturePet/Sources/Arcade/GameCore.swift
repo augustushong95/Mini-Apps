@@ -97,6 +97,46 @@ nonisolated struct Particle: Sendable {
     }
 }
 
+/// A "+1" that floats up and fades where something was caught.
+nonisolated struct ScorePopup: Sendable {
+    var position: CGPoint
+    var life: Double = 0.9
+    var maxLife: Double = 0.9
+    var color: UInt32
+    var text = "+1"
+}
+
+extension [ScorePopup] {
+    nonisolated mutating func step(dt: TimeInterval) {
+        for index in indices {
+            self[index].position.y -= 36 * dt
+            self[index].life -= dt
+        }
+        removeAll { $0.life <= 0 }
+    }
+
+    @MainActor func draw(in context: GraphicsContext) {
+        for popup in self {
+            let t = popup.life / popup.maxLife
+            context.drawLayer { layer in
+                layer.opacity = t
+                let style: Font = .system(size: 15, weight: .heavy, design: .rounded)
+                // A soft shadow copy under the real one, so it reads on any sky.
+                layer.draw(
+                    Text(popup.text).font(style).foregroundStyle(.white.opacity(0.7)),
+                    at: CGPoint(x: popup.position.x, y: popup.position.y + 1.5),
+                    anchor: .center
+                )
+                layer.draw(
+                    Text(popup.text).font(style).foregroundStyle(Color(hex: popup.color)),
+                    at: popup.position,
+                    anchor: .center
+                )
+            }
+        }
+    }
+}
+
 extension [Particle] {
     nonisolated mutating func step(dt: TimeInterval) {
         for index in indices {

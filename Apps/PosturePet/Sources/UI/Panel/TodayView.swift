@@ -112,6 +112,12 @@ struct TodayView: View {
         }
     }
 
+    private var chartDomain: ClosedRange<Date> {
+        let start = (points.first?.date ?? Date()).addingTimeInterval(-12 * 3600)
+        let end = (points.last?.date ?? Date()).addingTimeInterval(12 * 3600)
+        return start...end
+    }
+
     private var historyCard: some View {
         VStack(alignment: .leading, spacing: Theme.Space.m) {
             HStack {
@@ -163,6 +169,10 @@ struct TodayView: View {
             }
             .chartYScale(domain: 0...115)
             .chartYAxis(.hidden)
+            // Pin the x domain to the data's days. Otherwise the hover
+            // annotation makes Charts refit the domain, and the bars shift
+            // as if an eighth day had appeared.
+            .chartXScale(domain: chartDomain)
             .chartOverlay { proxy in
                 GeometryReader { geometry in
                     Rectangle().fill(.clear).contentShape(Rectangle())

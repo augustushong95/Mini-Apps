@@ -52,6 +52,7 @@ final class PetLayerView: NSView {
     private let bud = CAShapeLayer()
     private let petals = CAShapeLayer()
     private let flowerCenter = CAShapeLayer()
+    private let flowerSparkles = CAShapeLayer()
 
     // No layer masks anywhere: `CALayer.render(in:)` ignores them, and mask-free
     // layers keep debug snapshots and the app icon identical to the screen.
@@ -252,7 +253,7 @@ final class PetLayerView: NSView {
 
     private var allLayers: [CALayer] {
         [canvas, groundShadow, glowLayer, puddleLayer, hopLayer, trembleLayer, spinLayer, squashLayer, breathLayer, effectsLayer,
-         sprout, stem, leaves, veins, bud, petals, flowerCenter, bodyBase, bodyGlow, bodyShade, outline, highlight,
+         sprout, stem, leaves, veins, bud, petals, flowerCenter, flowerSparkles, bodyBase, bodyGlow, bodyShade, outline, highlight,
          mouth, mouthStroke, mouthFill, teeth, tongue, sweat, thermometer, thermometerStick, thermometerBulb,
          crownLayer, crownBand, crownJewels, painMarks, rainCloud, cloudShape]
             + blushes + sparkles + zees + eyes.flatMap(\.all) + brows + streams + streamDrops + cheekTears + raindrops
@@ -300,7 +301,8 @@ final class PetLayerView: NSView {
         petals.fillColor = Palette.petal.cgColor
         flowerCenter.fillColor = Palette.petalCenter.cgColor
         bud.fillColor = Palette.bud.cgColor
-        [stem, leaves, veins, bud, petals, flowerCenter].forEach(sprout.addSublayer)
+        flowerSparkles.fillColor = Palette.sparkle.cgColor
+        [stem, leaves, veins, bud, petals, flowerCenter, flowerSparkles].forEach(sprout.addSublayer)
 
         breathLayer.addSublayer(bodyBase)
         // Soft light on the dome and shade low on one side give Mochi volume.
@@ -688,8 +690,11 @@ final class PetLayerView: NSView {
         setPath(veins, shapes.veins, animatePaths)
         veins.lineWidth = shapes.veinWidth
         bud.path = shapes.bud
+        bud.opacity = shapes.budPale ? 0.55 : 1
         petals.path = shapes.petals
+        petals.fillColor = (shapes.golden ? Palette.petalGold : Palette.petal).cgColor
         flowerCenter.path = shapes.flowerCenter
+        flowerSparkles.path = shapes.sparkles
         if let budPath = shapes.bud, animatePaths { setPath(bud, budPath, true) }
         if let petalPath = shapes.petals, animatePaths { setPath(petals, petalPath, true) }
         if let centerPath = shapes.flowerCenter, animatePaths { setPath(flowerCenter, centerPath, true) }

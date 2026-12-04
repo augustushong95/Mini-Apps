@@ -61,7 +61,18 @@ final class OnboardingModel {
     private(set) var captureProgress: Double = 0
     /// Live head angles relative to where the head was when the step opened.
     private(set) var mirror = PostureMirror.neutral
+    /// Degrees the head is below the starting reference (0 when above it).
+    private(set) var offsetDown: Double = 0
+    /// Degrees the head is tilted right of the starting reference.
+    private(set) var offsetRoll: Double = 0
     private(set) var waitingForMotion = false
+
+    /// Nothing to work with yet: either samples haven't started or the
+    /// AirPods left mid-flow. A reconnect picks up right where it stopped,
+    /// and a capture can't succeed while this is true.
+    var waiting: Bool {
+        waitingForMotion || motion.connection != .connected
+    }
 
     @ObservationIgnored var onDone: (() -> Void)?
     @ObservationIgnored private var subscription: MotionSubscription?
@@ -159,10 +170,11 @@ final class OnboardingModel {
         }
         guard let reference, sample.timestamp - lastMirrorUpdate >= 1.0 / 15 else { return }
         lastMirrorUpdate = sample.timestamp
-        let down = max(0, reference.pitch - sample.gravityPitch)
+        offsetDown = max(0, reference.pitch - sample.gravityPitch)
+        offsetRoll = sample.gravityRoll - reference.roll
         mirror = PostureMirror(
-            uprightness: clamp(1 - (down - 4) / 22),
-            tilt: clamp(sample.gravityRoll - reference.roll, -18, 18)
+            uprightness: clamp(1 - (offsetDown - 4) / 22),
+            tilt: clamp(offsetRoll, -18, 18)
         )
     }
 

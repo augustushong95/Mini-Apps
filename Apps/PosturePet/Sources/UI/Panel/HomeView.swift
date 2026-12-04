@@ -90,7 +90,7 @@ struct HabitatCard: View {
                 .padding(12)
 
                 SpeechTail(text: engine.line, isNight: engine.isLate)
-                    .padding(.top, 58)
+                    .padding(.top, 104)
                     .frame(maxWidth: .infinity, alignment: .trailing)
                     .padding(.trailing, 16)
                     .id(engine.line)
@@ -135,34 +135,42 @@ private struct StatusIcons: View {
     }
 }
 
-/// A little speech bubble for Mochi's status line.
+/// A little speech bubble for Mochi's status line. The line types in one
+/// character at a time; Reduce Motion shows it whole.
 private struct SpeechTail: View {
     let text: String
     let isNight: Bool
 
-    var body: some View {
-        Text(text)
-            .font(.rounded(12, .semibold))
-            .foregroundStyle(Color(Palette.ink))
-            .multilineTextAlignment(.leading)
-            .frame(maxWidth: 130, alignment: .leading)
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 7)
-            .background(.white.opacity(isNight ? 0.9 : 0.95), in: BubbleShape())
-            .shadow(color: .black.opacity(0.08), radius: 4, y: 2)
-    }
-}
+    @State private var typedCount = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-/// A rounded bubble with a small tail at the bottom left.
-nonisolated struct BubbleShape: Shape {
-    func path(in rect: CGRect) -> Path {
-        var path = Path(roundedRect: rect, cornerRadius: 12, style: .continuous)
-        path.move(to: CGPoint(x: rect.minX + 14, y: rect.maxY - 1))
-        path.addQuadCurve(to: CGPoint(x: rect.minX + 4, y: rect.maxY + 8), control: CGPoint(x: rect.minX + 14, y: rect.maxY + 6))
-        path.addQuadCurve(to: CGPoint(x: rect.minX + 26, y: rect.maxY - 1), control: CGPoint(x: rect.minX + 18, y: rect.maxY + 6))
-        path.closeSubpath()
-        return path
+    private var shown: String {
+        reduceMotion ? text : String(text.prefix(typedCount))
+    }
+
+    var body: some View {
+        ZStack(alignment: .leading) {
+            // The full line, invisible, so the bubble's size never jumps
+            // while the line types in.
+            Text(text).opacity(0)
+            Text(shown)
+        }
+        .font(.rounded(12, .semibold))
+        .foregroundStyle(Color(Palette.ink))
+        .multilineTextAlignment(.leading)
+        .frame(maxWidth: 130, alignment: .leading)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .background(.white.opacity(isNight ? 0.9 : 0.95), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .shadow(color: .black.opacity(0.08), radius: 4, y: 2)
+        .task {
+            while !reduceMotion, typedCount < text.count {
+                try? await Task.sleep(for: .milliseconds(38))
+                if Task.isCancelled { return }
+                typedCount += 1
+            }
+        }
     }
 }
 

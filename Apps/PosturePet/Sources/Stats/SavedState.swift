@@ -45,8 +45,8 @@ nonisolated struct PetProfile: Codable, Sendable, Equatable {
     var adoptedOn: PetDay?
     var stage: GrowthStage = .seedling
     var treats = 0
-    /// The last whole week since adoption that growth was evaluated for.
-    var lastEvaluatedWeek = 0
+    /// The last whole growth period since adoption that was evaluated.
+    var lastEvaluatedPeriod = 0
 }
 
 /// One pet day's totals.
@@ -185,7 +185,9 @@ extension PetProfile {
         adoptedOn = c.optional(.adoptedOn)
         stage = c.value(.stage, or: defaults.stage)
         treats = c.value(.treats, or: defaults.treats)
-        lastEvaluatedWeek = c.value(.lastEvaluatedWeek, or: defaults.lastEvaluatedWeek)
+        // Files before the growth periods stored the counter in weeks; start
+        // fresh and let the evaluation re-derive progress from the history.
+        lastEvaluatedPeriod = c.value(.lastEvaluatedPeriod, or: defaults.lastEvaluatedPeriod)
     }
 }
 

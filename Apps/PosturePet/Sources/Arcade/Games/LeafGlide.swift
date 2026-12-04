@@ -29,6 +29,7 @@ nonisolated struct LeafGlide: GameSimulation {
     private(set) var items: [Item] = []
     private(set) var breezes: [Breeze] = []
     private var particles: [Particle] = []
+    private var popups: [ScorePopup] = []
     private var rng: SeededRandom
     private var spawnIn: TimeInterval = 0.9
     private var breezeIn: TimeInterval = 7
@@ -113,10 +114,20 @@ nonisolated struct LeafGlide: GameSimulation {
                 happyFor = 0.4
                 events.append(.collect)
                 particles += Particle.burst(at: item.position, color: 0x8FD3FF, rng: &rng)
+                popups.append(ScorePopup(position: item.position, color: 0x1F7FC4))
             case .thorn:
                 if hurtFor <= 0 {
                     hurtFor = 0.9
                     events.append(.hit)
+                    // A hit costs a quarter of the dewdrops you gathered:
+                    // catching dew is the goal, thorns undo it.
+                    let loss = max(1, Int((Double(score) * 0.25).rounded()))
+                    score -= loss
+                    popups.append(ScorePopup(position: CGPoint(x: mochiX, y: Self.mochiY - 22), color: 0xE84A5F, text: "-\(loss)"))
+                    // The lost dewdrops scatter away from Mochi.
+                    for _ in 0..<min(loss, 3) {
+                        particles += Particle.burst(at: CGPoint(x: mochiX, y: Self.mochiY), color: 0x8FD3FF, count: 2, rng: &rng)
+                    }
                 }
             }
         }
@@ -124,6 +135,7 @@ nonisolated struct LeafGlide: GameSimulation {
         hurtFor = max(0, hurtFor - dt)
         happyFor = max(0, happyFor - dt)
         particles.step(dt: dt)
+        popups.step(dt: dt)
     }
 
     private mutating func spawnWave() {
@@ -178,11 +190,26 @@ nonisolated struct LeafGlide: GameSimulation {
             startPoint: .zero, endPoint: CGPoint(x: 0, y: World.height)
         ))
 
+        // Warm sun glow in the top corner.
+        let sunRect = CGRect(x: World.width - 160, y: -60, width: 180, height: 180)
+        context.fill(Path(ellipseIn: sunRect), with: .color(Color(hex: 0xFFE9A8).opacity(0.5 + 0.1 * sin(time * 0.7))))
+
         // Clouds drift up, slower than the items, for depth.
         let drift = CGFloat(elapsed) * 30
         for (index, x) in [90.0, 300, 520, 200, 450].enumerated() {
             let y = (CGFloat(index) * 130 - drift).truncatingRemainder(dividingBy: 560)
             GameArt.cloud(at: CGPoint(x: x, y: y < -60 ? y + 560 : y), width: 70 + CGFloat(index % 3) * 18, in: context, opacity: 0.7)
+        }
+
+        // Speed lines behind the leaf: it falls fast.
+        for index in 0..<5 {
+            let offset = CGFloat(index) * 47
+            let x = mochiX - mochiVelocity * 0.02 + sin(Double(index) * 2.1) * 46
+            let y = Self.mochiY + 30 + (offset + CGFloat(time * 900)).truncatingRemainder(dividingBy: 220)
+            var streak = Path()
+            streak.move(to: CGPoint(x: x, y: y))
+            streak.addLine(to: CGPoint(x: x, y: y + 26))
+            context.stroke(streak, with: .color(.white.opacity(0.5)), style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
         }
 
         for breeze in breezes {
@@ -203,6 +230,12 @@ nonisolated struct LeafGlide: GameSimulation {
         for item in items {
             switch item.kind {
             case .dew:
+                // A soft glow pulsing behind each dewdrop.
+                let glowRadius = 15 + sin(time * 5 + item.position.x) * 3
+                context.fill(
+                    Path(ellipseIn: CGRect(x: item.position.x - glowRadius, y: item.position.y - glowRadius, width: glowRadius * 2, height: glowRadius * 2)),
+                    with: .color(Color(hex: 0x8FD3FF).opacity(0.3))
+                )
                 GameArt.dewdrop(at: item.position, radius: 8, in: context, time: time)
             case .thorn:
                 drawThorn(at: item.position, in: context)
@@ -229,6 +262,7 @@ nonisolated struct LeafGlide: GameSimulation {
             PetCanvasRenderer.draw(pose, in: context, foot: CGPoint(x: mochiX, y: Self.mochiY + 28), size: 84)
         }
         particles.draw(in: context)
+        popups.draw(in: context)
     }
 
     @MainActor private func drawThorn(at point: CGPoint, in context: GraphicsContext) {

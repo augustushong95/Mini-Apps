@@ -119,7 +119,7 @@ enum Snapshots {
                 "tilt": String(format: "%+.0f°", engine.pose.tilt),
                 "measured": Duration.seconds(engine.today.measuredSeconds).compact,
             ])
-            writeFrame(engine.pose, badge: engine.breaks.phase != .sitting, to: file)
+            writeFrame(engine.pose, badge: engine.breaks.phase != .sitting ? .dot : .none, to: file)
         }
 
         motion.debugStartSimulation()
@@ -153,7 +153,7 @@ enum Snapshots {
     }
 
     /// Mochi in colour on the left, the menu bar icon (enlarged) on the right.
-    private static func writeFrame(_ pose: PetPose, badge: Bool, to name: String) {
+    private static func writeFrame(_ pose: PetPose, badge: MenuBarIconRenderer.Badge, to name: String) {
         let size = CGSize(width: 360, height: 200)
         let scale: CGFloat = 2
         guard let context = CGContext(
@@ -347,14 +347,46 @@ enum Snapshots {
         render(panel, size: PanelRootView.size, name: "panel-paywall.png", appearance: .aqua)
         router.showsPaywall = false
 
+        // Settings with More open: the content must fit without scrolling,
+        // which PanelRootView.maxContentHeight allows by growing the panel.
+        render(
+            SettingsView(engine: engine, pro: pro, router: router, actions: actions, showsMore: true),
+            size: NSSize(width: PanelRootView.size.width, height: PanelRootView.maxContentHeight),
+            name: "panel-settings-more.png", appearance: .aqua
+        )
+
         engine.debugAddSitting(minutes: 30)
         render(panel, size: PanelRootView.size, name: "panel-home-due.png", appearance: .aqua)
 
+        // The first-time guides, one per game, head-controlled. Two frames
+        // each, ~1 s apart, so the figure's motion can be checked.
+        for game in ArcadeGame.allCases {
+            render(
+                BoxedGuide(game: game),
+                size: NSSize(width: 220, height: 150),
+                name: "guide-\(game.rawValue).png", appearance: .aqua
+            )
+        }
+        for game in ArcadeGame.allCases {
+            render(
+                BoxedGuide(game: game),
+                size: NSSize(width: 220, height: 150),
+                name: "guide-\(game.rawValue)-2.png", appearance: .aqua
+            )
+        }
+
         for kind in [NudgeKind.breakInvite, .posture, .windDown] {
-            let bubble = BubbleView(nudge: Nudge(kind: kind), pose: engine.pose, tail: .top) { _ in }
+            let bubble = BubbleView(nudge: Nudge(kind: kind), pose: engine.pose, action: { _ in }, streams: false)
                 .padding(14)
             render(bubble, size: NSSize(width: 310, height: 160), name: "bubble-\(kind.rawValue).png", appearance: .aqua)
         }
+
+        // The mood bubble Mochi speaks on its own.
+        render(
+            BubbleView(nudge: Nudge(kind: .mood, title: "Feeling bouncy!"), pose: engine.pose, action: { _ in }, streams: false)
+                .padding(14),
+            size: NSSize(width: 310, height: 160), name: "bubble-mood.png", appearance: .aqua
+        )
 
         for game in ArcadeGame.allCases {
             let session = GameSession(game: game, engine: engine)
@@ -548,9 +580,11 @@ enum Snapshots {
     }
 
     private static func renderMenuBarIcons() {
-        var poses = PetMood.allCases.map { ($0.pose(stage: .sprout, posture: nil), false) }
-        poses.append((PetMood.happy.pose(stage: .bloom, posture: nil), true))
-        poses.append((PetMood.happy.pose(stage: .sprout, posture: PostureMirror(uprightness: 1, tilt: 15)), false))
+        var poses: [(PetPose, MenuBarIconRenderer.Badge)] = PetMood.allCases.map { ($0.pose(stage: .sprout, posture: nil), .none) }
+        poses.append((PetMood.happy.pose(stage: .bloom, posture: nil), .dot))
+        poses.append((PetMood.happy.pose(stage: .sprout, posture: PostureMirror(uprightness: 1, tilt: 15)), .none))
+        poses.append((PetMood.happy.pose(stage: .goldenBloom, posture: nil), .waves))
+        poses.append((PetMood.happy.pose(stage: .goldenBloom, posture: nil), .connected))
 
         let scale: CGFloat = 8
         let iconSize = MenuBarIconRenderer.size

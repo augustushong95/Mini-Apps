@@ -97,8 +97,9 @@ struct AppearanceTests {
 
     @Test func breakBadgeIsHiddenWhileAsleep() {
         let sleepy = PetMood.sleepy.pose(stage: .sprout, posture: nil)
-        #expect(!MenuBarIconRenderer.Key(pose: sleepy, badge: true).badge)
-        #expect(MenuBarIconRenderer.Key(pose: PetPose(), badge: true).badge)
+        #expect(MenuBarIconRenderer.Key(pose: sleepy, badge: .dot).badge == .none)
+        #expect(MenuBarIconRenderer.Key(pose: PetPose(), badge: .dot).badge == .dot)
+        #expect(MenuBarIconRenderer.Key(pose: PetPose(), badge: .waves).badge == .waves)
     }
 
     @Test func petViewRendersEveryMoodWithoutAWindow() {

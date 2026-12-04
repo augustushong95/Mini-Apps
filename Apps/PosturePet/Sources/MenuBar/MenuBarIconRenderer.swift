@@ -6,6 +6,13 @@ import AppKit
 enum MenuBarIconRenderer {
     static let size = NSSize(width: 24, height: 18)
 
+    /// What the icon's extra mark shows. Nothing, a waiting-dot, sound
+    /// waves while Mochi's voice plays, or a tiny AirPods pair while they're
+    /// connected.
+    enum Badge: Int {
+        case none, dot, waves, connected
+    }
+
     /// What the icon shows. Coarser than `PetPose` so near-identical poses
     /// share one cached image.
     struct Key: Hashable {
@@ -16,11 +23,11 @@ enum MenuBarIconRenderer {
         var droop: Int        // quarters
         var stage: GrowthStage
         var sleeping: Bool
-        var badge: Bool
+        var badge: Badge
         /// −1, 0 or 1: where the eyes look (for the occasional glance).
         var glance: Int
 
-        init(pose: PetPose, badge: Bool) {
+        init(pose: PetPose, badge: Badge) {
             uprightness = Int((clamp(pose.uprightness) * 10).rounded())
             tilt = Int((clamp(pose.tilt, -18, 18) / 3).rounded())
             eyes = pose.eyes
@@ -28,7 +35,7 @@ enum MenuBarIconRenderer {
             droop = Int((clamp(pose.leafDroop) * 4).rounded())
             stage = pose.stage
             sleeping = pose.accessories.contains(.zzz)
-            self.badge = badge && !sleeping
+            self.badge = sleeping ? .none : badge
             glance = pose.gaze.dx > 0.5 ? 1 : (pose.gaze.dx < -0.5 ? -1 : 0)
         }
 
@@ -47,7 +54,7 @@ enum MenuBarIconRenderer {
 
     private static var cache: [Key: NSImage] = [:]
 
-    static func image(for pose: PetPose, badge: Bool = false) -> NSImage {
+    static func image(for pose: PetPose, badge: Badge = .none) -> NSImage {
         let key = Key(pose: pose, badge: badge)
         if let cached = cache[key] {
             return cached
@@ -73,7 +80,7 @@ enum MenuBarIconRenderer {
         let black = CGColor(gray: 0, alpha: 1)
 
         context.saveGState()
-        context.translateBy(x: rect.midX - side / 2 - (key.badge || key.sleeping ? 1.5 : 0), y: -1.4)
+        context.translateBy(x: rect.midX - side / 2 - (key.badge != .none || key.sleeping ? 1.5 : 0), y: -1.4)
 
         context.setFillColor(black)
         context.setStrokeColor(black)
@@ -135,9 +142,30 @@ enum MenuBarIconRenderer {
             context.setLineJoin(.round)
             context.strokePath()
             context.restoreGState()
-        } else if key.badge {
+        } else if key.badge == .dot {
             // A dot that says "something's waiting for you" (a break is due).
             context.fillEllipse(in: CGRect(x: rect.maxX - 4.6, y: rect.maxY - 5.4, width: 4.2, height: 4.2))
+        } else if key.badge == .waves {
+            // Sound waves while Mochi's voice is playing.
+            context.setLineWidth(1.1)
+            context.setLineCap(.round)
+            for radius: CGFloat in [2.4, 3.8] {
+                context.addArc(
+                    center: CGPoint(x: rect.maxX - 3.6, y: rect.maxY - 3.2),
+                    radius: radius,
+                    startAngle: -.pi / 3,
+                    endAngle: .pi / 3,
+                    clockwise: false
+                )
+                context.strokePath()
+            }
+        } else if key.badge == .connected {
+            // A tiny AirPods pair while they're connected.
+            for offset: CGFloat in [0, 3.2] {
+                let bud = CGRect(x: rect.maxX - 6 + offset, y: rect.maxY - 5.2, width: 2.4, height: 3.4)
+                context.fillEllipse(in: bud)
+                context.fill(CGRect(x: bud.minX + 0.5, y: bud.maxY - 0.5, width: 1.4, height: 3))
+            }
         }
     }
 }

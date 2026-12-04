@@ -14,9 +14,21 @@ v1 is feature-complete in code, apart from the AirPods device check below:
 
 `make build` is clean. `make test` runs 187 Posture Pet tests; all pass except `ProStoreTests.owningProUnlocksItAndARefundTakesItAway`, which also fails on a clean checkout of the last commit: the StoreKit test session's purchase never reaches `Transaction.currentEntitlements` on this Mac (macOS 27.2.1). Treat it as an environment issue until the TestFlight purchase check says otherwise.
 
-**Behavior:** Mochi has 58 short acts (`Pet/PetAct.swift`). `Pet/BehaviorDirector.swift` picks one per situation by weighted random choice: it never repeats any of the last 3, respects cooldowns, and keeps to face-only acts under Reduce Motion. Idle acts play every 12–35 s while Mochi is visible (more often at the strong and intense steps of a distress). Event reactions go through `PetEngine.react(to:)`. Lines rotate from `Pet/PetLines.swift`. `-RenderSnapshots` draws a contact sheet of every act (`Debug/acts-light.png`).
+**Behavior:** Mochi has 60 short acts (`Pet/PetAct.swift`). `Pet/BehaviorDirector.swift` picks one per situation by weighted random choice: it never repeats any of the last 3, respects cooldowns, and keeps to face-only acts under Reduce Motion. Idle acts play every 12–35 s while Mochi is visible (more often at the strong and intense steps of a distress). Event reactions go through `PetEngine.react(to:)`. Lines rotate from `Pet/PetLines.swift`. `-RenderSnapshots` draws a contact sheet of every act (`Debug/acts-light.png`).
+
+**Arcade:** the three games are alive: Leaf Glide has sun glow, dew glow pulses and speed lines — and a cost: a thorn hit drops a quarter of the dewdrops gathered (they scatter away); Puddle Hop has rain, landing dust, a hop shadow and splash rings; Star Float has shooting stars, hillside window lights and a swaying balloon. Collecting pops a "+1" where it happened; getting hit shakes the screen. First-time players get glyph-only guides (Leaf Glide: a boxed AirPods head swaying at the corner; the others: arrows + the input icon) during the countdown and the first 8 seconds, gone the moment they move; results rain confetti behind the card.
+
+**Wandering:** the desktop Mochi roams a small region around where you left it (±140 pt sideways, ±60 pt up/down, always on screen), but only when it has the spirit: content, or only mildly stiff or aching — a struggling, sleepy or unwell Mochi rests instead. Every 12–25 s it glances toward the destination ("눈치보는 인상"), then moves one axis at a time — sometimes two legs in either order, never diagonally — sideways waddling (`PetAct.waddle`, 15° swings), or up/down crawling like an inchworm (`PetAct.inchworm`) — then settles with a relieved smile. It holds off while anything is on screen, during calls or full-screen apps or when the display is asleep, under Reduce Motion, or mid-drag (a drag cancels any running wander instantly), and never saves roamed positions as its real spot.
+
+**Happiness:** starts at 70 (`PetBrain.startingHappiness`), not 100. Taking a break earns +4, missing an owed one costs −9; posture is neutral at 75% and worse hurts twice as much as better helps; late hours weigh heavily. Mochi flinches before it smiles, so it needs looking after.
+
+**Habitat:** the Home scene is alive: clouds drift across the day sky, and at night stars twinkle at their own rates while the moon's glow breathes. Static under Reduce Motion.
+
+**Voice:** every speech bubble types its line in character by character (Reduce Motion shows it whole) and plays a short synthesized chirp (`Pet/PetVoice.swift` — pitch glides, no audio assets; happy rises, distress sinks). Between nudges, Mochi says how it feels every 9–18 minutes — **voice only, no dialog**: the tray icon shows sound waves and Mochi's mouth flaps while the chirp plays. All of it obeys Settings › More › Sounds.
 
 **Feelings:** every mood comes in three steps — mild, strong, intense (`Pet/Feeling.swift`). A slump turns aching from 4 minutes and crying from 10, but only once the posture bubble has been shown and ignored (head pitch alone can't tell a slump from reading a phone). An overdue break turns creaky from 15 minutes over and exhausted from 30; happiness steps up with streaks and met goals. Quiet (a call, a full-screen app) holds distress to mild, and Settings › More › "Gentle expressions" caps it short of streaming tears. The engine remembers the worst step of each bad spell (`distressPeak`), so the relief reaction when it's fixed matches how bad it got. `FeelingTests` covers the steps and the engine end to end.
+
+**Growth:** eight stages now — Seedling, Sprout, Leafy, Budlet, Bud, Bloom, Full Bloom, Golden Bloom — so the plant on Mochi's head changes every few days. A stage advances per 3-day period with 2 cared days (`PetBrain.growthPeriodDays`, `caredDaysToGrow`). The last two stages have eight petals and sparkles; Golden Bloom is golden. Saved states from before this change keep their stage (seedling/sprout/bud/bloom map to the same names) and re-derive progress from the history.
 
 **Still open: the AirPods checklist.** It decides whether head tracking works for a menu bar app in the background.
 
@@ -141,6 +153,10 @@ If step 3 shows short blue bars, run 10 more minutes with **Hold activity assert
   | `-RenderAppIcon YES` | Renders the AppIcon sizes from Mochi's geometry into `Debug/AppIcon`. |
   | `-RenderAppStoreShots YES` | Renders four marketing screenshots (headline + live panel) into `Debug/appstore-*.png` at 2880×1800; halve them for the 1440×900 slot. |
   | `-SmokeTest YES` | Drives the live app (panel and its tabs, paywall, bubble, a game round), logs each step to `Debug/SmokeTest.txt`, then quits. |
+  | `-SpeakMood YES` | Mochi speaks its current mood line out loud two seconds after launch (the 9–18 minute timer is what does this in normal use). |
+  | `-Recenter YES` | Opens the re-centre window as-is, to inspect its waiting guide without AirPods. |
+  | `-RecenterSim YES` | Opens the re-centre window fed simulated AirPods samples (head swaying), so the live angle readouts can be seen without real AirPods. |
+  | `-PetOriginX x -PetOriginY y` | Moves the desktop pet, to test how bubbles and the panel place themselves at every screen position. |
   | `-OpenPanel home`, `-ShowNudge breakInvite`, `-Play leafGlide` | Opens that surface at launch. |
 
 - The snapshot renderer captures layers, so outlined pill buttons show faint vertical lines at their ends. That's a capture artifact; SwiftUI's own renderer draws them cleanly.

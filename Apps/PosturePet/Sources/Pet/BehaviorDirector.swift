@@ -21,6 +21,9 @@ nonisolated enum PetSituation: Hashable, Sendable {
     case feltSick
     /// The desktop pet was dropped after a drag.
     case dropped
+    /// The desktop pet roams its spot on its own: a sideways waddle or an
+    /// up/down inchworm crawl, performed by the wander controller.
+    case wandering
     case airPodsConnected
     case airPodsDisconnected
     case goodMorning
@@ -38,7 +41,7 @@ nonisolated enum PetSituation: Hashable, Sendable {
         PetMood.allCases.flatMap { mood in Rung.allCases.map { .idle(mood, $0) } }
             + Rung.allCases.map { .relieved($0) }
             + [.tapped, .tappedALot, .fed, .breakTaken, .celebrate, .ecstatic, .breakDue, .slumpStarted,
-               .feltSick, .dropped, .airPodsConnected, .airPodsDisconnected, .goodMorning, .grew]
+               .feltSick, .dropped, .wandering, .airPodsConnected, .airPodsDisconnected, .goodMorning, .grew]
     }
 }
 
@@ -119,6 +122,8 @@ nonisolated struct BehaviorDirector: Sendable {
             [(.oof, 2), (.sadLook, 2), (.leafFlop, 2)]
         case .dropped:
             [(.squashLand, 2), (.dizzyLand, 1), (.happyLand, 2)]
+        case .wandering:
+            [(.waddle, 2), (.inchworm, 1.5)]
         case .airPodsConnected:
             [(.perkUp, 2), (.wiggle, 1)]
         case .airPodsDisconnected:

@@ -22,6 +22,7 @@ nonisolated struct PuddleHop: GameSimulation {
     private var velocity: CGFloat = 0
     private(set) var puddles: [Puddle] = []
     private var particles: [Particle] = []
+    private var popups: [ScorePopup] = []
     private var rng: SeededRandom
     private var nextPuddleIn: TimeInterval = 1.6
     private var splashFor: TimeInterval = 0
@@ -59,6 +60,8 @@ nonisolated struct PuddleHop: GameSimulation {
         height = max(0, height + velocity * dt)
         if height == 0, velocity < 0 {
             velocity = 0
+            // A soft dust puff where the feet touch down.
+            particles += Particle.burst(at: CGPoint(x: Self.mochiX, y: Self.ground + 2), color: 0xCDB98F, count: 4, rng: &rng)
         }
 
         let travel = speed * dt
@@ -91,6 +94,7 @@ nonisolated struct PuddleHop: GameSimulation {
                 happyFor = 0.4
                 events.append(.collect)
                 particles += Particle.burst(at: dew, color: 0x8FD3FF, rng: &rng)
+                popups.append(ScorePopup(position: dew, color: 0x1F7FC4))
             }
             if puddle.x + puddle.width / 2 < Self.mochiX - 10, !puddle.cleared {
                 puddles[index].cleared = true
@@ -100,6 +104,7 @@ nonisolated struct PuddleHop: GameSimulation {
         splashFor = max(0, splashFor - dt)
         happyFor = max(0, happyFor - dt)
         particles.step(dt: dt)
+        popups.step(dt: dt)
     }
 
     var pose: PetPose {
@@ -169,9 +174,26 @@ nonisolated struct PuddleHop: GameSimulation {
             }
         }
 
+        // Mochi's shadow shrinks and fades the higher it hops.
+        let shadowScale = max(0.4, 1 - height * 0.003)
+        context.fill(
+            Path(ellipseIn: CGRect(x: Self.mochiX - 28 * shadowScale, y: Self.ground + 4, width: 56 * shadowScale, height: 12 * shadowScale)),
+            with: .color(.black.opacity(0.22 * (1 - min(0.7, height * 0.004))))
+        )
+        // A splash ring spreads where the puddle was stepped in.
+        if splashFor > 0 {
+            let progress = 1 - splashFor / 0.8
+            let radius = 10 + progress * 46
+            context.stroke(
+                Path(ellipseIn: CGRect(x: Self.mochiX - radius, y: Self.ground + 4 - radius * 0.3, width: radius * 2, height: radius * 0.6)),
+                with: .color(.white.opacity(0.8 - progress * 0.8)), lineWidth: 2.5
+            )
+        }
+
         // Squash on landing, stretch going up.
         let squash: CGFloat = height > 0 ? (velocity > 0 ? 1.08 : 1.0) : (splashFor > 0.6 ? 0.88 : 1)
         PetCanvasRenderer.draw(pose, in: context, foot: CGPoint(x: Self.mochiX, y: Self.ground + 8 - height), size: 84, squash: squash)
         particles.draw(in: context)
+        popups.draw(in: context)
     }
 }

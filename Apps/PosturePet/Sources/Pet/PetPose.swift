@@ -114,8 +114,10 @@ nonisolated struct PetPose: Equatable, Sendable {
     }
 }
 
-nonisolated enum GrowthStage: Int, Codable, CaseIterable, Sendable, Comparable {
-    case seedling, sprout, bud, bloom
+nonisolated enum GrowthStage: Int, CaseIterable, Sendable, Comparable {
+    /// Every stage changes how the plant on Mochi's head looks, so growth is
+    /// visible every few days instead of once a month.
+    case seedling, sprout, leafy, budlet, bud, bloom, fullBloom, goldenBloom
 
     nonisolated static func < (lhs: GrowthStage, rhs: GrowthStage) -> Bool {
         lhs.rawValue < rhs.rawValue
@@ -125,13 +127,52 @@ nonisolated enum GrowthStage: Int, Codable, CaseIterable, Sendable, Comparable {
         switch self {
         case .seedling: "Seedling"
         case .sprout: "Sprout"
+        case .leafy: "Leafy"
+        case .budlet: "Budlet"
         case .bud: "Bud"
         case .bloom: "Bloom"
+        case .fullBloom: "Full Bloom"
+        case .goldenBloom: "Golden Bloom"
         }
     }
 
     var next: GrowthStage? {
         GrowthStage(rawValue: rawValue + 1)
+    }
+}
+
+extension GrowthStage: Codable {
+    /// The name written to saved state. Encoding by name keeps the file
+    /// format valid even when stages are added between existing ones.
+    nonisolated var codeName: String {
+        switch self {
+        case .seedling: "seedling"
+        case .sprout: "sprout"
+        case .leafy: "leafy"
+        case .budlet: "budlet"
+        case .bud: "bud"
+        case .bloom: "bloom"
+        case .fullBloom: "fullBloom"
+        case .goldenBloom: "goldenBloom"
+        }
+    }
+
+    /// Files written before the eight stages stored a raw index 0–3 for
+    /// seedling/sprout/bud/bloom; those map to the same stages today.
+    nonisolated init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        if let name = try? container.decode(String.self) {
+            self = Self.allCases.first { $0.codeName == name } ?? .seedling
+            return
+        }
+        let legacy = (try? container.decode(Int.self)) ?? 0
+        let mapped: [GrowthStage] = [.seedling, .sprout, .bud, .bloom]
+        self = legacy >= 0 && legacy < mapped.count ? mapped[legacy] : .seedling
+    }
+
+    nonisolated func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(codeName)
     }
 }
 

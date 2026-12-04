@@ -80,7 +80,7 @@ nonisolated enum PetGeometry {
         let highlightCenter = CGPoint(x: centerX - width * 0.21, y: base + height * 0.80)
         let highlight = ellipse(
             center: CGPoint(x: highlightCenter.x + (highlightCenter.y - base) * shear, y: highlightCenter.y),
-            size: CGSize(width: width * 0.21, height: height * 0.11),
+            size: CGSize(width: width * 0.23, height: height * 0.12),
             rotation: 28
         )
 
@@ -100,7 +100,7 @@ nonisolated enum PetGeometry {
                 lean(CGPoint(x: centerX - width * 0.31 + eyeShift * 0.4, y: blushY)),
                 lean(CGPoint(x: centerX + width * 0.31 + eyeShift * 0.4, y: blushY)),
             ],
-            blushSize: CGSize(width: width * 0.17, height: width * 0.09),
+            blushSize: CGSize(width: width * 0.185, height: width * 0.10),
             highlight: highlight,
             shadowRect: CGRect(x: centerX - width * 0.44, y: base - s * 0.04, width: width * 0.88, height: s * 0.08),
             shear: shear
@@ -617,16 +617,24 @@ nonisolated enum PetGeometry {
         var veins: CGPath
         var veinWidth: CGFloat
         var bud: CGPath?
+        /// The bud is small and still colourless in its early stage.
+        var budPale = false
         var petals: CGPath?
         var flowerCenter: CGPath?
+        /// Golden petals for the final stage.
+        var golden = false
+        /// Little four-point stars floating by the flower.
+        var sparkles: CGPath?
         /// The stem tip, where the leaves attach.
         var tip: CGPoint
     }
 
     static func sprout(stage: GrowthStage, droop: Double, size s: CGFloat) -> SproutShapes {
         let d = clamp(droop)
-        let stemLength = s * [0.07, 0.085, 0.10, 0.11][stage.rawValue]
-        let leafLength = s * [0.12, 0.13, 0.14, 0.14][stage.rawValue]
+        // A short, barely-visible stem: the sprout sits on Mochi's head with
+        // just a hint of a stalk.
+        let stemLength = s * [0.035, 0.038, 0.041, 0.044, 0.044, 0.046, 0.048, 0.05][stage.rawValue]
+        let leafLength = s * [0.12, 0.13, 0.135, 0.14, 0.14, 0.14, 0.145, 0.15][stage.rawValue]
 
         // The stem bends toward the viewer's right as the leaf wilts.
         let bend = d * 70 * .pi / 180
@@ -657,9 +665,20 @@ nonisolated enum PetGeometry {
         case .sprout:
             addLeaf(angle: 34 - d * 80, mirrored: false)
             addLeaf(angle: 146 + d * 66, mirrored: true, scale: 0.9)
-        case .bud, .bloom:
+        case .leafy:
+            addLeaf(angle: 30 - d * 76, mirrored: false)
+            addLeaf(angle: 150 + d * 62, mirrored: true, scale: 0.95)
+            addLeaf(angle: 84 - d * 18, mirrored: false, scale: 0.8)
+        case .budlet, .bud:
             addLeaf(angle: 22 - d * 72, mirrored: false)
             addLeaf(angle: 158 + d * 58, mirrored: true, scale: 0.92)
+        case .bloom:
+            addLeaf(angle: 22 - d * 72, mirrored: false)
+            addLeaf(angle: 158 + d * 58, mirrored: true, scale: 0.92)
+        case .fullBloom, .goldenBloom:
+            addLeaf(angle: 26 - d * 70, mirrored: false)
+            addLeaf(angle: 154 + d * 56, mirrored: true, scale: 0.92)
+            addLeaf(angle: 88 - d * 16, mirrored: false, scale: 0.82)
         }
 
         var shapes = SproutShapes(
@@ -673,22 +692,41 @@ nonisolated enum PetGeometry {
 
         // The bud or flower sits on the stem tip, carried along as it bends.
         let headCenter = CGPoint(x: tip.x + sin(bend) * s * 0.03, y: tip.y + cos(bend) * s * 0.03)
-        if stage == .bud {
+        switch stage {
+        case .budlet:
+            shapes.bud = ellipse(center: headCenter, size: CGSize(width: s * 0.042, height: s * 0.052), rotation: -Double(bend) * 180 / .pi)
+            shapes.budPale = true
+        case .bud:
             shapes.bud = ellipse(center: headCenter, size: CGSize(width: s * 0.065, height: s * 0.08), rotation: -Double(bend) * 180 / .pi)
-        } else if stage == .bloom {
+        case .bloom, .fullBloom, .goldenBloom:
+            let lush = stage != .bloom
+            let count = lush ? 8 : 5
+            let petalSize = lush ? CGSize(width: s * 0.056, height: s * 0.068) : CGSize(width: s * 0.05, height: s * 0.062)
+            let ring = s * (lush ? 0.042 : 0.034)
             let petals = CGMutablePath()
-            let petalSize = CGSize(width: s * 0.05, height: s * 0.062)
-            for index in 0..<5 {
-                let angle = Double(index) / 5 * 2 * .pi + .pi / 2
-                let center = CGPoint(
-                    x: headCenter.x + cos(angle) * s * 0.034,
-                    y: headCenter.y + sin(angle) * s * 0.034
-                )
+            for index in 0..<count {
+                let angle = Double(index) / Double(count) * 2 * .pi + .pi / 2
+                let center = CGPoint(x: headCenter.x + cos(angle) * ring, y: headCenter.y + sin(angle) * ring)
                 petals.addPath(ellipse(center: center, size: petalSize, rotation: angle * 180 / .pi - 90))
             }
             shapes.petals = petals
-            let r = s * 0.024
+            let r = s * (lush ? 0.028 : 0.024)
             shapes.flowerCenter = CGPath(ellipseIn: CGRect(x: headCenter.x - r, y: headCenter.y - r, width: r * 2, height: r * 2), transform: nil)
+            shapes.golden = stage == .goldenBloom
+            if lush {
+                let sparkles = CGMutablePath()
+                let spots: [(CGFloat, CGFloat)] = stage == .goldenBloom
+                    ? [(0.072, 0.052), (-0.06, 0.074), (0.012, 0.098)]
+                    : [(0.068, 0.05), (-0.058, 0.07)]
+                for spot in spots {
+                    let size = s * 0.018
+                    let transform = CGAffineTransform(translationX: headCenter.x + s * spot.0, y: headCenter.y + s * spot.1)
+                    sparkles.addPath(star(radius: size, points: 4, innerRatio: 0.28), transform: transform)
+                }
+                shapes.sparkles = sparkles
+            }
+        case .seedling, .sprout, .leafy:
+            break
         }
         return shapes
     }

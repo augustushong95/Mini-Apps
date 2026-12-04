@@ -33,6 +33,13 @@ public final class PanelController {
 
     public var isVisible: Bool { panel.isVisible }
 
+    /// Which edge stays put when the panel resizes. Menu bar panels and
+    /// panels anchored to the top of something grow downward from a fixed
+    /// top; panels anchored at eye level of something below grow upward from
+    /// a fixed bottom.
+    public enum ResizeAnchor { case top, bottom }
+    public var resizeAnchor: ResizeAnchor = .top
+
     public func show(at origin: NSPoint, animated: Bool = true, takesFocus: Bool = true) {
         let wasVisible = panel.isVisible
         panel.present(at: origin, animated: animated && !wasVisible, takesFocus: takesFocus)
@@ -67,17 +74,23 @@ public final class PanelController {
         panel.contentView?.fittingSize ?? panel.frame.size
     }
 
-    /// Resizes the panel to its content's preferred size, keeping the top
-    /// edge where it is: menu bar panels hang from the menu bar, so they
-    /// grow and shrink downward.
+    /// Resizes the panel to its content's preferred size, keeping the edge
+    /// chosen by `resizeAnchor` where it is: menu bar panels hang from the
+    /// menu bar and grow downward; a panel anchored to something below keeps
+    /// its bottom edge and grows upward. The frame never leaves the screen.
     public func resizeToFit(animated: Bool = true) {
         guard let contentView = panel.contentView else { return }
         let size = contentView.fittingSize
         guard size.width > 0, size.height > 0, size != panel.frame.size else { return }
-        let frame = NSRect(
-            origin: NSPoint(x: panel.frame.origin.x, y: panel.frame.maxY - size.height),
-            size: size
-        )
+        var origin = resizeAnchor == .top
+            ? NSPoint(x: panel.frame.origin.x, y: panel.frame.maxY - size.height)
+            : panel.frame.origin
+        if let screen = panel.screen ?? NSScreen.screens.first(where: { $0.frame.intersects(panel.frame) }) {
+            let visible = screen.visibleFrame
+            origin.y = min(max(origin.y, visible.minY + 8), max(visible.minY + 8, visible.maxY - size.height - 8))
+            origin.x = min(max(origin.x, visible.minX + 8), max(visible.minX + 8, visible.maxX - size.width - 8))
+        }
+        let frame = NSRect(origin: origin, size: size)
         if animated {
             NSAnimationContext.runAnimationGroup { context in
                 context.duration = 0.26
