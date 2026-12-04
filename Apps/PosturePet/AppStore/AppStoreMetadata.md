@@ -7,7 +7,7 @@ Bundle ID: `com.miniapps.PosturePet` · SKU: `posturepet-1` · Primary language:
 
 | Field | Value |
 | --- | --- |
-| Name | Posture Pet |
+| Name | Posture Pet - Sit with Mochi |
 | Subtitle | Posture buddy in your menu bar |
 | Bundle ID | com.miniapps.PosturePet |
 | Primary category | Healthcare & Fitness |
@@ -51,7 +51,7 @@ Posture Pet encourages regular breaks and gentle movement. It is a companion, no
 
 ## Keywords (≤100 chars)
 
-> posture,airpods,break timer,menu bar,desk health,neck,stretch,reminder,mac pet,sitting,wellness
+> posture,airpods,break timer,menu bar,desk health,neck,stretch,reminder,mac pet,ergonomics,wellness
 
 ## What's New in This Version (1.0.0)
 
