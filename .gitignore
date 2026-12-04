@@ -15,3 +15,6 @@ xcuserdata/
 
 # Signing material (CSR/certs live in the keychain, not the repo)
 Certificates/
+
+# Finished deliverables (DMGs) kept out of the repo
+Delivery/
