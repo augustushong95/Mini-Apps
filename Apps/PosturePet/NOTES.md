@@ -1,6 +1,8 @@
 # Posture Pet — notes
 
-## Status (2026-11-26)
+## Status (2026-12-04)
+
+**v1.0.0 (1) is uploaded and Waiting for Review** in App Store Connect (app ID 6842753879, bundle `com.miniapps.PosturePet`, team B5483636CN, listing name "Posture Pet - Sit with Mochi"). Submission assets live in `AppStore/` (metadata + privacy policy drafts); marketing screenshots are re-rendered in `.build/AppStore/` after any UI change with `-RenderAppStoreShots YES`. Still open while review runs: the AirPods background checklist below — if it fails, remove the version from review, fix, and resubmit as 1.0.1. A Developer ID + notarized direct-download build is planned for later (Hardened Runtime is already on).
 
 v1 is feature-complete in code, apart from the AirPods device check below:
 
