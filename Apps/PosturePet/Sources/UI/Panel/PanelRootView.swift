@@ -68,21 +68,33 @@ extension View {
 struct PanelRootView: View {
     let engine: PetEngine
     let pro: ProStore
+    let updates: AppStoreUpdates
     @Bindable var router: PanelRouter
     let actions: PanelActions
     /// Called after the panel's ideal height changed, so the window can follow.
     var onResize: (() -> Void)?
 
     static let size = NSSize(width: 360, height: 536)
-    /// Content area limits: never cramped, never taller than the classic panel.
+    /// Content area limits: never cramped, never taller than the screen.
     private static let minContentHeight: CGFloat = 220
     private static let tabBarHeight: CGFloat = 57
+
+    /// The classic height, raised when a tab's content (like Settings with
+    /// More open) needs more room: the panel grows instead of scrolling.
+    static var maxContentHeight: CGFloat {
+        let classic = Self.size.height - Self.tabBarHeight
+        guard let screen = NSScreen.main else { return classic }
+        return max(classic, screen.visibleFrame.height - Self.tabBarHeight - 96)
+    }
 
     @State private var contentHeights: [PanelTab: CGFloat] = [:]
 
     private var contentHeight: CGFloat {
+        // The paywall is laid out for the classic height; without this it
+        // would be clipped top and bottom on a tab with short content.
+        if router.showsPaywall { return Self.size.height - Self.tabBarHeight }
         let measured = contentHeights[router.tab] ?? Self.size.height - Self.tabBarHeight
-        return min(Self.size.height - Self.tabBarHeight, max(Self.minContentHeight, measured))
+        return min(Self.maxContentHeight, max(Self.minContentHeight, measured))
     }
 
     var body: some View {
@@ -99,7 +111,7 @@ struct PanelRootView: View {
                     ArcadeListView(engine: engine, pro: pro, router: router, actions: actions)
                         .transition(.opacity)
                 case .settings:
-                    SettingsView(engine: engine, pro: pro, router: router, actions: actions)
+                    SettingsView(engine: engine, pro: pro, updates: updates, router: router, actions: actions)
                         .transition(.opacity)
                 }
             }

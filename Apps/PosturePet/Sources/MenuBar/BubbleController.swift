@@ -27,9 +27,8 @@ enum BubbleAction {
     case play, snooze, tookBreak, dismiss, timedOut
 }
 
-/// Shows speech bubbles pointing at Mochi: below the menu bar icon, or
-/// beside the desktop pet. Never takes focus; goes away by itself, but
-/// waits while the pointer is over it.
+/// Shows speech bubbles below the menu bar icon. Never takes focus; goes
+/// away by itself, but waits while the pointer is over it.
 final class BubbleController {
     var onAction: ((Nudge, BubbleAction) -> Void)?
     private let panel: FloatingPanel
@@ -48,28 +47,25 @@ final class BubbleController {
 
     var isVisible: Bool { panel.isVisible }
 
-    /// - Parameters:
-    ///   - anchor: Mochi's frame in screen coordinates.
-    ///   - fromMenuBar: true points the tail up at the menu bar icon,
-    ///     false points it sideways at the desktop pet.
-    func show(_ nudge: Nudge, pose: PetPose, anchor: NSRect, fromMenuBar: Bool) {
+    /// - Parameter anchor: Mochi's frame in screen coordinates; the bubble
+    ///   drops just below it.
+    func show(_ nudge: Nudge, pose: PetPose, anchor: NSRect) {
         current = nudge
         model.isHovering = false
         model.nudge = nudge
         model.pose = pose
         panel.contentView?.layoutSubtreeIfNeeded()
-        let size = panel.contentView?.fittingSize ?? Self.size
+        // A never-shown hosting view reports a zero fitting size; placing
+        // the window at that size and letting the content grow afterwards
+        // is how bubbles ended up half off screen.
+        let measured = panel.contentView?.fittingSize ?? .zero
+        let size = measured.width > 1 && measured.height > 1 ? measured : Self.size
         panel.setContentSize(size)
 
-        let origin: NSPoint
-        if fromMenuBar {
-            model.tail = .top
-            origin = PanelPlacement.below(anchor, size: size, gap: 2)
-        } else {
-            let placed = PanelPlacement.beside(anchor, size: size, gap: 2)
-            model.tail = placed.x >= anchor.midX ? .leading : .trailing
-            origin = placed
-        }
+        let origin = PanelPlacement.below(anchor, size: size, gap: 2)
+        #if DEBUG
+        DebugLog.log("[Bubble] anchor=\(anchor) origin=\(origin) size=\(size)")
+        #endif
         panel.present(at: origin, animated: true)
         panel.invalidateShadow()
         scheduleDismiss(after: nudge.lifetime)
@@ -108,16 +104,10 @@ final class BubbleController {
     }
 }
 
-/// Which way a speech bubble's tail points.
-nonisolated enum BubbleTail: Sendable {
-    case top, leading, trailing
-}
-
 @Observable
 final class BubbleModel {
     var nudge: Nudge?
     var pose = PetPose()
-    var tail: BubbleTail = .top
     var isHovering = false
 }
 
@@ -127,7 +117,7 @@ private struct BubbleHost: View {
 
     var body: some View {
         if let nudge = model.nudge {
-            BubbleView(nudge: nudge, pose: model.pose, tail: model.tail, action: action)
+            BubbleView(nudge: nudge, pose: model.pose, action: action)
                 .onHover { model.isHovering = $0 }
                 .padding(12)
                 .id(nudge.id)
@@ -138,10 +128,19 @@ private struct BubbleHost: View {
 struct BubbleView: View {
     let nudge: Nudge
     let pose: PetPose
-    let tail: BubbleTail
     let action: (BubbleAction) -> Void
+    /// False renders the line whole (snapshots); true types it in live.
+    var streams = true
 
     @State private var appeared = false
+    @State private var typedCount = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// The part of the line Mochi has said so far; Reduce Motion shows the
+    /// whole line at once.
+    private var shownTitle: String {
+        reduceMotion || !streams ? nudge.title : String(nudge.title.prefix(typedCount))
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -149,9 +148,15 @@ struct BubbleView: View {
                 PetView(pose: pose, animatesIdle: false)
                     .frame(width: 40, height: 40)
                     .accessibilityHidden(true)
-                Text(nudge.title)
-                    .font(.rounded(14, .bold))
-                    .fixedSize(horizontal: false, vertical: true)
+                ZStack(alignment: .leading) {
+                    // The full line, invisible, so the bubble is sized as if
+                    // the text were all there: streaming in never grows the
+                    // window mid-animation.
+                    Text(nudge.title).opacity(0)
+                    Text(shownTitle)
+                }
+                .font(.rounded(14, .bold))
+                .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
                 Button {
                     action(.dismiss)
@@ -170,28 +175,29 @@ struct BubbleView: View {
         .padding(12)
         .frame(width: 262)
         .background {
-            SpeechBubbleShape(tail: tail)
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .fill(.background)
                 .shadow(color: .black.opacity(0.16), radius: 10, y: 4)
-            SpeechBubbleShape(tail: tail)
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .stroke(Color.primary.opacity(0.08), lineWidth: 1)
         }
-        .scaleEffect(appeared ? 1 : 0.85, anchor: anchor)
+        .scaleEffect(appeared ? 1 : 0.85)
         .opacity(appeared ? 1 : 0)
         .onAppear {
             withAnimation(Theme.Motion.bouncy) { appeared = true }
         }
+        .task {
+            // Mochi speaks its line: one character at a time. `.task` cancels
+            // automatically when the bubble goes away.
+            while streams, !reduceMotion, typedCount < nudge.title.count {
+                try? await Task.sleep(for: .milliseconds(38))
+                if Task.isCancelled { return }
+                typedCount += 1
+            }
+        }
         .fontDesign(.rounded)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(nudge.title)
-    }
-
-    private var anchor: UnitPoint {
-        switch tail {
-        case .top: .top
-        case .leading: .leading
-        case .trailing: .trailing
-        }
     }
 
     @ViewBuilder
@@ -217,6 +223,9 @@ struct BubbleView: View {
             case .posture:
                 Button("OK") { action(.dismiss) }
                     .buttonStyle(.pill(.soft, tint: Color(Palette.sky)))
+            case .mood:
+                Button("Aww") { action(.dismiss) }
+                    .buttonStyle(.pill(.soft))
             case .windDown:
                 Button("Good night") { action(.dismiss) }
                     .buttonStyle(.pill(.soft, tint: Color(Palette.lavender)))
@@ -226,31 +235,3 @@ struct BubbleView: View {
     }
 }
 
-/// A rounded rectangle with a small tail pointing at Mochi.
-nonisolated struct SpeechBubbleShape: Shape {
-    var tail: BubbleTail
-    private let radius: CGFloat = 16
-    private let tailSize: CGFloat = 8
-
-    func path(in rect: CGRect) -> Path {
-        var path = Path(roundedRect: rect, cornerRadius: radius, style: .continuous)
-        switch tail {
-        case .top:
-            let x = rect.midX
-            path.move(to: CGPoint(x: x - tailSize, y: rect.minY + 1))
-            path.addQuadCurve(to: CGPoint(x: x, y: rect.minY - tailSize), control: CGPoint(x: x - 2, y: rect.minY - 1))
-            path.addQuadCurve(to: CGPoint(x: x + tailSize, y: rect.minY + 1), control: CGPoint(x: x + 2, y: rect.minY - 1))
-        case .leading:
-            let y = rect.midY
-            path.move(to: CGPoint(x: rect.minX + 1, y: y - tailSize))
-            path.addQuadCurve(to: CGPoint(x: rect.minX - tailSize, y: y), control: CGPoint(x: rect.minX - 1, y: y - 2))
-            path.addQuadCurve(to: CGPoint(x: rect.minX + 1, y: y + tailSize), control: CGPoint(x: rect.minX - 1, y: y + 2))
-        case .trailing:
-            let y = rect.midY
-            path.move(to: CGPoint(x: rect.maxX - 1, y: y - tailSize))
-            path.addQuadCurve(to: CGPoint(x: rect.maxX + tailSize, y: y), control: CGPoint(x: rect.maxX + 1, y: y - 2))
-            path.addQuadCurve(to: CGPoint(x: rect.maxX - 1, y: y + tailSize), control: CGPoint(x: rect.maxX + 1, y: y + 2))
-        }
-        return path
-    }
-}

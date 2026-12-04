@@ -4,5 +4,9 @@
 <dict>
 	<key>com.apple.security.app-sandbox</key>
 	<true/>
+	<!-- Update checks: one HTTPS GET to itunes.apple.com to notice App Store
+	     updates. Nothing else talks to the network. -->
+	<key>com.apple.security.network.client</key>
+	<true/>
 </dict>
 </plist>

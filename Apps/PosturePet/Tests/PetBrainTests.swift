@@ -57,15 +57,30 @@ struct PetBrainTests {
         var record = DayRecord(day: PetDay(year: 2026, month: 11, day: 26))
         record.activeSeconds = 5 * 3000
         record.breaks = 5
-        #expect(PetBrain.happiness(for: record, interval: 3000) == 100)
+        // Start (70) + five breaks × 4.
+        #expect(PetBrain.happiness(for: record, interval: 3000) == 90)
         record.breaks = 0
-        // Breaks 0/5 (0.4 weight) and on time (0.1 weight): 0.1 / 0.5.
-        #expect(PetBrain.happiness(for: record, interval: 3000) == 20)
+        // Five missed breaks sting at 9 each.
+        #expect(PetBrain.happiness(for: record, interval: 3000) == 25)
+    }
+
+    @Test func badPostureHurtsMoreThanGoodPostureHelps() {
+        var record = DayRecord(day: PetDay(year: 2026, month: 11, day: 26))
+        record.activeSeconds = 3600
+        record.breaks = 1
+        record.measuredSeconds = 3600
+        // 25% good: each point under 75% costs 1.12 → −56.
+        record.goodPostureSeconds = 3600 * 0.25
+        #expect(PetBrain.happiness(for: record, interval: 3000) == 18)
+        // 100% good: each point over 75% earns 0.56 → +14.
+        record.goodPostureSeconds = 3600
+        #expect(PetBrain.happiness(for: record, interval: 3000) == 88)
     }
 
     @Test func noBreaksDueYetIsNotPenalised() {
         let record = DayRecord(day: PetDay(year: 2026, month: 11, day: 26))
-        #expect(PetBrain.happiness(for: record, interval: 3000) == 100)
+        // A fresh day starts content, at the starting score.
+        #expect(PetBrain.happiness(for: record, interval: 3000) == PetBrain.startingHappiness)
     }
 
     // MARK: Growth
@@ -80,14 +95,30 @@ struct PetBrainTests {
     @Test func growsAfterAWeekWithThreeCaredDays() {
         let adopted = PetDay(year: 2026, month: 11, day: 1)
         var pet = PetProfile(adoptedOn: adopted)
-        let days = [0, 2, 4].map { caredDay(adopted.adding(days: $0)) }
+        let days = [0, 1].map { caredDay(adopted.adding(days: $0)) }
 
-        #expect(!PetBrain.evaluateGrowth(pet: &pet, days: days, today: adopted.adding(days: 6)))
+        // Two cared days in a 3-day period grow one stage; the period must
+        // be over first.
+        #expect(!PetBrain.evaluateGrowth(pet: &pet, days: days, today: adopted.adding(days: 2)))
         #expect(pet.stage == .seedling)
-        #expect(PetBrain.evaluateGrowth(pet: &pet, days: days, today: adopted.adding(days: 7)))
+        #expect(PetBrain.evaluateGrowth(pet: &pet, days: days, today: adopted.adding(days: 3)))
         #expect(pet.stage == .sprout)
-        // Evaluated once per week only.
-        #expect(!PetBrain.evaluateGrowth(pet: &pet, days: days, today: adopted.adding(days: 8)))
+        // Evaluated once per period only.
+        #expect(!PetBrain.evaluateGrowth(pet: &pet, days: days, today: adopted.adding(days: 4)))
+    }
+
+    @Test func growsThroughAllEightStages() {
+        let adopted = PetDay(year: 2026, month: 11, day: 1)
+        var pet = PetProfile(adoptedOn: adopted)
+        // Every period well cared: stage up every 3 days, golden bloom at 21.
+        let days = (0..<21).map { caredDay(adopted.adding(days: $0)) }
+        for period in 1...GrowthStage.allCases.count - 1 {
+            #expect(PetBrain.evaluateGrowth(pet: &pet, days: days, today: adopted.adding(days: period * 3)))
+        }
+        #expect(pet.stage == .goldenBloom)
+        // And never beyond it.
+        #expect(!PetBrain.evaluateGrowth(pet: &pet, days: days, today: adopted.adding(days: 24)))
+        #expect(pet.stage == .goldenBloom)
     }
 
     @Test func aQuietWeekNeverShrinks() {
@@ -95,15 +126,7 @@ struct PetBrainTests {
         var pet = PetProfile(adoptedOn: adopted, stage: .bud)
         #expect(!PetBrain.evaluateGrowth(pet: &pet, days: [], today: adopted.adding(days: 21)))
         #expect(pet.stage == .bud)
-        #expect(pet.lastEvaluatedWeek == 3)
-    }
-
-    @Test func stopsAtBloom() {
-        let adopted = PetDay(year: 2026, month: 1, day: 1)
-        var pet = PetProfile(adoptedOn: adopted)
-        let days = (0..<70).map { caredDay(adopted.adding(days: $0)) }
-        _ = PetBrain.evaluateGrowth(pet: &pet, days: days, today: adopted.adding(days: 70))
-        #expect(pet.stage == .bloom)
+        #expect(pet.lastEvaluatedPeriod == 7)
     }
 
     // MARK: Streaks

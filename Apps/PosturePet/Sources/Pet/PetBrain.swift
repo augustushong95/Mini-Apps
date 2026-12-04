@@ -56,19 +56,27 @@ nonisolated enum PetBrain {
 
     /// 0–100 for a day: good posture 50%, breaks 40%, stopping on time 10%.
     /// Without enough posture data the other two share the weight.
-    static func happiness(for record: DayRecord, interval: TimeInterval) -> Int {
-        let expectedBreaks = interval > 0 ? floor(record.activeSeconds / interval) : 0
-        let breakScore = expectedBreaks < 1 ? 1 : min(1, Double(record.breaks) / expectedBreaks)
-        let lateScore = max(0, 1 - record.lateSeconds / 3600)
+    /// Mochi starts the day content, not ecstatic. Good habits raise its
+    /// happiness slowly; bad habits bite hard, so Mochi flinches before it
+    /// smiles and looking after it actually matters.
+    static let startingHappiness = 70
 
-        var weighted = breakScore * 0.4 + lateScore * 0.1
-        var weights = 0.5
-        if record.measuredSeconds >= 10 * 60, let posture = record.goodPostureFraction {
-            weighted += posture * 0.5
-            weights += 0.5
+    static func happiness(for record: DayRecord, interval: TimeInterval) -> Int {
+        var score = Double(startingHappiness)
+        // Breaks: taking one is a small delight; missing an owed one stings.
+        if interval > 0 {
+            let owed = floor(record.activeSeconds / interval)
+            score += min(Double(record.breaks), owed) * 4
+            score -= max(0, owed - Double(record.breaks)) * 9
         }
-        let feedBonus = Double(min(record.treatsFed, 3)) * 0.02
-        return Int((min(1, weighted / weights + feedBonus) * 100).rounded())
+        // Posture: 75% good is neutral; worse hurts twice as much as better helps.
+        if record.measuredSeconds >= 10 * 60, let posture = record.goodPostureFraction {
+            score += posture >= 0.75 ? (posture - 0.75) * 56 : (posture - 0.75) * 112
+        }
+        // Late hours are heavy; treats are a small cheer.
+        score -= record.lateSeconds / 3600 * 18
+        score += Double(min(record.treatsFed, 3)) * 1.5
+        return Int(max(0, min(100, score)).rounded())
     }
 
     // MARK: Growth
@@ -82,24 +90,28 @@ nonisolated enum PetBrain {
         return record.measuredSeconds >= 30 * 60 && (record.goodPostureFraction ?? 0) >= 0.5
     }
 
-    static let caredDaysToGrow = 3
+    /// Growth is checked in short periods so the next stage is never far
+    /// away: enough cared days in a period moves Mochi one of eight stages.
+    static let growthPeriodDays = 3
+    static let caredDaysToGrow = 2
 
-    /// Evaluates every whole week since adoption that hasn't been evaluated,
-    /// growing one stage for each week with enough cared days. Never shrinks.
+    /// Evaluates every whole growth period since adoption that hasn't been
+    /// evaluated, growing one stage for each period with enough cared days.
+    /// Never shrinks.
     static func evaluateGrowth(pet: inout PetProfile, days: [DayRecord], today: PetDay) -> Bool {
         guard let adopted = pet.adoptedOn else { return false }
-        let completedWeeks = max(0, adopted.days(until: today)) / 7
+        let completedPeriods = max(0, adopted.days(until: today)) / growthPeriodDays
         var grew = false
-        while pet.lastEvaluatedWeek < completedWeeks {
-            let week = pet.lastEvaluatedWeek
-            let start = adopted.adding(days: week * 7)
-            let end = adopted.adding(days: week * 7 + 7)
+        while pet.lastEvaluatedPeriod < completedPeriods {
+            let period = pet.lastEvaluatedPeriod
+            let start = adopted.adding(days: period * growthPeriodDays)
+            let end = adopted.adding(days: (period + 1) * growthPeriodDays)
             let cared = days.filter { $0.day >= start && $0.day < end && isCaredDay($0) }.count
             if cared >= caredDaysToGrow, let next = pet.stage.next {
                 pet.stage = next
                 grew = true
             }
-            pet.lastEvaluatedWeek += 1
+            pet.lastEvaluatedPeriod += 1
         }
         return grew
     }

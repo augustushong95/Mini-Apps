@@ -24,6 +24,12 @@ nonisolated struct StarFloat: GameSimulation {
     private var climb: CGFloat = 0
     private(set) var items: [Item] = []
     private var particles: [Particle] = []
+    private var popups: [ScorePopup] = []
+    /// Occasional shooting star streaking past the sky.
+    private var shooting: (x: CGFloat, y: CGFloat, age: Double)?
+    private var shootIn: TimeInterval = 4
+    /// Lit windows on the hillside, fixed per round.
+    private let windows: [CGPoint]
     private var rng: SeededRandom
     private var spawnIn: TimeInterval = 1
     private var bumpFor: TimeInterval = 0
@@ -38,6 +44,13 @@ nonisolated struct StarFloat: GameSimulation {
     init(seed: UInt64, stage: GrowthStage) {
         rng = SeededRandom(seed: seed)
         self.stage = stage
+        var windowsRng = SeededRandom(seed: seed &+ 7)
+        windows = (0..<14).map { _ in
+            CGPoint(
+                x: CGFloat.random(in: 30...(World.width - 30), using: &windowsRng),
+                y: Self.ground + CGFloat.random(in: -8...2, using: &windowsRng)
+            )
+        }
     }
 
     private var speed: CGFloat {
@@ -90,6 +103,7 @@ nonisolated struct StarFloat: GameSimulation {
                 happyFor = 0.4
                 events.append(.collect)
                 particles += Particle.burst(at: item.position, color: 0xFFD866, rng: &rng)
+                popups.append(ScorePopup(position: item.position, color: 0xFFD866))
             case .bird:
                 if bumpFor <= 0 {
                     bumpFor = 0.9
@@ -101,6 +115,21 @@ nonisolated struct StarFloat: GameSimulation {
         bumpFor = max(0, bumpFor - dt)
         happyFor = max(0, happyFor - dt)
         particles.step(dt: dt)
+        popups.step(dt: dt)
+
+        // A shooting star flies by every few seconds, high up.
+        shootIn -= dt
+        if shootIn <= 0 {
+            shooting = (x: World.width + 60, y: CGFloat.random(in: 30...90, using: &rng), age: 0)
+            shootIn = Double.random(in: 5...9, using: &rng)
+        }
+        if shooting != nil {
+            shooting!.x -= 800 * dt
+            shooting!.age += dt
+            if shooting!.x < -80 {
+                shooting = nil
+            }
+        }
     }
 
     var mochiCenter: CGPoint {
@@ -164,7 +193,7 @@ nonisolated struct StarFloat: GameSimulation {
             layer.fill(Path(ellipseIn: CGRect(x: 556, y: 26, width: 50, height: 50)), with: .color(.black))
         }
 
-        // Hills.
+        // Hills, with little lit windows like a town settling in for night.
         var hills = Path()
         hills.move(to: CGPoint(x: 0, y: Self.ground))
         hills.addCurve(to: CGPoint(x: World.width, y: Self.ground - 10),
@@ -173,6 +202,25 @@ nonisolated struct StarFloat: GameSimulation {
         hills.addLine(to: CGPoint(x: 0, y: World.height))
         hills.closeSubpath()
         context.fill(hills, with: .color(Color(hex: 0x2E3E62)))
+        for (index, window) in windows.enumerated() {
+            let flicker = 0.5 + 0.5 * abs(sin(time * 0.4 + Double(index) * 1.9))
+            context.fill(
+                Path(CGRect(x: window.x - 1.5, y: window.y - 2, width: 3, height: 4.5)),
+                with: .color(Color(hex: 0xFFD866).opacity(0.5 + 0.4 * flicker))
+            )
+        }
+
+        // A shooting star streaks past, head bright, tail fading.
+        if let shooting {
+            var streak = Path()
+            streak.move(to: CGPoint(x: shooting.x, y: shooting.y))
+            streak.addLine(to: CGPoint(x: shooting.x + 70, y: shooting.y + 12))
+            context.stroke(streak, with: .linearGradient(
+                Gradient(colors: [.white.opacity(0), .white.opacity(0.9)]),
+                startPoint: CGPoint(x: shooting.x + 70, y: shooting.y + 12),
+                endPoint: CGPoint(x: shooting.x, y: shooting.y)
+            ), style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+        }
 
         for item in items {
             switch item.kind {
@@ -183,25 +231,29 @@ nonisolated struct StarFloat: GameSimulation {
             }
         }
 
-        // Balloon on a string.
+        // Balloon on a string, swaying gently as Mochi rises and falls.
         let center = mochiCenter
         let balloon = CGPoint(x: center.x + 12, y: center.y - 78)
         var string = Path()
         string.move(to: CGPoint(x: center.x + 4, y: center.y - 22))
         string.addQuadCurve(to: CGPoint(x: balloon.x, y: balloon.y + 26), control: CGPoint(x: center.x + 20, y: center.y - 44))
         context.stroke(string, with: .color(.white.opacity(0.7)), lineWidth: 1.2)
-        let balloonRect = CGRect(x: balloon.x - 22, y: balloon.y - 26, width: 44, height: 52)
-        context.fill(Path(ellipseIn: balloonRect), with: .linearGradient(
+        var balloonContext = context
+        balloonContext.translateBy(x: balloon.x, y: balloon.y)
+        balloonContext.rotate(by: .radians(sin(time * 1.5) * 0.08 + climb * 0.0008))
+        let balloonRect = CGRect(x: -22, y: -26, width: 44, height: 52)
+        balloonContext.fill(Path(ellipseIn: balloonRect), with: .linearGradient(
             Gradient(colors: [Color(hex: 0xFFB2C8), Color(hex: 0xFF7FA3)]),
             startPoint: CGPoint(x: balloonRect.minX, y: balloonRect.minY), endPoint: CGPoint(x: balloonRect.maxX, y: balloonRect.maxY)
         ))
-        context.fill(Path(ellipseIn: CGRect(x: balloon.x - 12, y: balloon.y - 18, width: 9, height: 14)), with: .color(.white.opacity(0.6)))
+        balloonContext.fill(Path(ellipseIn: CGRect(x: -12, y: -18, width: 9, height: 14)), with: .color(.white.opacity(0.6)))
 
         let blink = bumpFor > 0 && Int(bumpFor * 12).isMultiple(of: 2)
         if !blink {
             PetCanvasRenderer.draw(pose, in: context, foot: CGPoint(x: center.x, y: center.y + 30), size: 80)
         }
         particles.draw(in: context)
+        popups.draw(in: context)
     }
 
     @MainActor private func drawBird(at point: CGPoint, flap: Double, in context: GraphicsContext) {

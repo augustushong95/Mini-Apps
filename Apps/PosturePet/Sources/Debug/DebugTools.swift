@@ -51,8 +51,76 @@ final class DebugTools {
         if let kind = defaults.string(forKey: "ShowNudge").flatMap(NudgeKind.init(rawValue:)) {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.model.showBubble(kind) }
         }
+        if defaults.bool(forKey: "SpeakMood") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.model.speakMood() }
+        }
+        // `-Recenter YES`: open the re-centre window as it is, AirPods or
+        // not, to see its waiting guide.
+        if defaults.bool(forKey: "Recenter") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+                self?.model.debugRecenter()
+            }
+        }
+        // `-RecenterSim YES`: simulated AirPods feed (head swaying down
+        // 3–15°) and the re-centre window opens, so the live angle readouts
+        // can be seen without real AirPods.
+        if defaults.bool(forKey: "RecenterSim") {
+            model.motion.debugStartSimulation()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+                self?.model.debugRecenter()
+                self?.startRecenterSampleFeed()
+            }
+        }
+        // `-PetOriginX x -PetOriginY y`: move the desktop pet, to test how
+        // bubbles and panels place themselves at every screen position.
+        let petX = defaults.double(forKey: "PetOriginX")
+        let petY = defaults.double(forKey: "PetOriginY")
+        if petX != 0 || petY != 0 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+                self?.model.debugMoveDesktopPet(to: NSPoint(x: petX, y: petY))
+            }
+        }
         if let game = defaults.string(forKey: "Play").flatMap(ArcadeGame.init(rawValue:)) {
             DispatchQueue.main.async { [weak self] in self?.model.play(game) }
+        }
+        // `-SimAirPods YES`: pretend AirPods are connected, so head-input
+        // games and their guides can be driven without real ones.
+        if defaults.bool(forKey: "SimAirPods") {
+            model.motion.debugStartSimulation()
+        }
+        // `-Pro YES`: debug-unlock Pro, so Pro games open for testing.
+        if defaults.bool(forKey: "Pro"), !model.pro.isPro {
+            model.pro.debugTogglePro()
+        }
+    }
+
+    /// Feeds simulated AirPods samples whose pitch sways between looking
+    /// down 3° and 15°, so the re-centre window's live chips change.
+    private func startRecenterSampleFeed() {
+        let start = Date.now
+        Timer.scheduledTimer(withTimeInterval: 1.0 / 15, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                let t = Date.now.timeIntervalSince(start)
+                // A slow, small sway: chips visibly change, yet any 2 s
+                // window stays inside the capture tolerance, so pressing
+                // "I'm sitting well" succeeds like a real still head.
+                let pitch = -13 - sin(t * 0.35) * 3
+                let roll = sin(t * 0.45) * 4
+                let horizontal = cos(pitch * .pi / 180)
+                let sample = HeadSample(
+                    timestamp: ProcessInfo.processInfo.systemUptime,
+                    gravity: SIMD3(
+                        horizontal * sin(roll * .pi / 180),
+                        -sin(pitch * .pi / 180),
+                        -horizontal * cos(roll * .pi / 180)
+                    ),
+                    rotationRate: .zero,
+                    attitude: .zero,
+                    sensor: .unknown
+                )
+                self.model.motion.debugInject(sample)
+            }
         }
     }
 
@@ -80,6 +148,7 @@ final class DebugTools {
         for kind in [NudgeKind.breakInvite, .posture, .windDown] {
             nudges.addItem(ClosureMenuItem(kind.rawValue) { [unowned self] in model.showBubble(kind) })
         }
+        nudges.addItem(ClosureMenuItem("mood (speak now)") { [unowned self] in model.speakMood() })
         let nudgeItem = NSMenuItem(title: "Show Nudge", action: nil, keyEquivalent: "")
         nudgeItem.submenu = nudges
         menu.addItem(nudgeItem)

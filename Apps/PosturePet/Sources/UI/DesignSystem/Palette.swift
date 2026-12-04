@@ -6,9 +6,9 @@ import SwiftUI
 enum Palette {
     // MARK: Mochi
 
-    static let mochiTop = NSColor(hex: 0xFFF9EF)
-    static let mochiBottom = NSColor(hex: 0xFDE4C8)
-    static let mochiOutline = NSColor(hex: 0xE3B88E)
+    static let mochiTop = NSColor(hex: 0xFFF6E8)
+    static let mochiBottom = NSColor(hex: 0xFBDCB2)
+    static let mochiOutline = NSColor(hex: 0xE0AF82)
     static let mochiPaleTop = NSColor(hex: 0xF5F5EC)
     static let mochiPaleBottom = NSColor(hex: 0xE2E5D3)
     static let ink = NSColor(hex: 0x3B2A26)
@@ -20,6 +20,8 @@ enum Palette {
     static let petal = NSColor(hex: 0xFFB2C8)
     static let petalCenter = NSColor(hex: 0xFFD36B)
     static let bud = NSColor(hex: 0xFF9DB8)
+    static let petalGold = NSColor(hex: 0xFFC94D)
+    static let sparkle = NSColor(hex: 0xFFE08A)
     static let sweat = NSColor(hex: 0x9FD8FF)
     static let gold = NSColor(hex: 0xFFC94D)
     static let goldDark = NSColor(hex: 0xE5A22A)

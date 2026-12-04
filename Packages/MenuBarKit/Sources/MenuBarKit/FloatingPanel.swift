@@ -150,16 +150,22 @@ public enum PanelPlacement {
         return NSPoint(x: x, y: y)
     }
 
-    /// Beside `anchor`, preferring the side with more room.
-    public static func beside(_ anchor: NSRect, size: NSSize, gap: CGFloat = 8) -> NSPoint {
+    /// Beside `anchor`, on the side facing the middle of the screen: anchors
+    /// on the left half get the panel on their right, anchors on the right
+    /// half get it on their left. Vertically it anchors to the anchor's eye
+    /// level: the panel's bottom edge when the anchor sits in the bottom
+    /// half, its top edge when it sits in the top half. The result is always
+    /// fully inside the anchor's screen.
+    public static func beside(_ anchor: NSRect, size: NSSize, gap: CGFloat = 8, eyeLevel: CGFloat? = nil) -> NSPoint {
         let screen = NSScreen.screens.first { $0.frame.intersects(anchor) } ?? NSScreen.main
         let visible = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
-        let roomRight = visible.maxX - anchor.maxX
-        let roomLeft = anchor.minX - visible.minX
-        var x = roomRight >= size.width + gap || roomRight >= roomLeft
+        let eye = eyeLevel ?? anchor.midY
+        var x = anchor.midX < visible.midX
             ? anchor.maxX + gap
             : anchor.minX - gap - size.width
-        var y = anchor.midY - size.height / 2
+        var y = anchor.midY < visible.midY
+            ? eye                      // bottom half: panel's bottom edge at eye level
+            : eye - size.height        // top half: panel's top edge at eye level
         x = min(max(x, visible.minX + 8), visible.maxX - size.width - 8)
         y = min(max(y, visible.minY + 8), visible.maxY - size.height - 8)
         return NSPoint(x: x, y: y)

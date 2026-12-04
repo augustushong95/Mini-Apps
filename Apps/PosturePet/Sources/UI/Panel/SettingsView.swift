@@ -6,12 +6,23 @@ import SwiftUI
 struct SettingsView: View {
     let engine: PetEngine
     let pro: ProStore
+    let updates: AppStoreUpdates
     let router: PanelRouter
     let actions: PanelActions
 
     @State private var name = ""
     @State private var confirmingReset = false
-    @State private var showsMore = false
+    @State private var showsMore: Bool
+
+    init(engine: PetEngine, pro: ProStore, updates: AppStoreUpdates,
+         router: PanelRouter, actions: PanelActions, showsMore: Bool = false) {
+        self.engine = engine
+        self.pro = pro
+        self.updates = updates
+        self.router = router
+        self.actions = actions
+        _showsMore = State(initialValue: showsMore)
+    }
 
     private var settings: Preferences { engine.settings }
 
@@ -22,6 +33,18 @@ struct SettingsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Space.m) {
+                if let update = updates.available {
+                    UpdateBanner(
+                        update: update,
+                        onUpdate: { updates.openAppStorePage() },
+                        onSkip: {
+                            withAnimation(Theme.Motion.quick) {
+                                updates.skipCurrentVersion()
+                            }
+                        }
+                    )
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+                }
                 VStack(spacing: 0) {
                     SettingsRow("timer", "Break every") {
                         Picker("Break every", selection: Binding(
@@ -54,14 +77,17 @@ struct SettingsView: View {
                             .labelsHidden()
                             .toggleStyle(.petSwitch)
                     }
-                    SettingsRow("scope", "Re-centre") {
-                        Button(engine.hasAnyBaseline ? "Re-centre" : "Set up", action: actions.recenter)
-                            .buttonStyle(.pill(.soft))
-                            .disabled(!engine.motion.isSupported || motionDenied)
+                    SettingsRow("scope", "Re-centre", tint: recenterNeedsAttention ? Theme.accent : .secondary, pulse: recenterNeedsAttention) {
+                        HStack(spacing: 6) {
+                            airpodsStatus
+                            Button(engine.hasAnyBaseline ? "Re-centre" : "Set up", action: actions.recenter)
+                                .buttonStyle(.pill(.soft))
+                                .disabled(!engine.motion.isSupported || motionDenied)
+                        }
                     }
-                    .help("Sit the way you normally sit well, so \(engine.pet.name) can mirror you")
+                    .help(recenterDetail)
                     if motionDenied {
-                        SettingsRow("airpods", "Motion access is off", tint: Color(Palette.coral)) {
+                        SettingsRow("airpods", "Motion access is off", tint: Color(Palette.coral), pulse: true) {
                             Button("Open Settings", action: openMotionPrivacy)
                                 .buttonStyle(.pill(.soft, tint: Color(Palette.coral)))
                         }
@@ -90,6 +116,10 @@ struct SettingsView: View {
                     more
                         .transition(.opacity.combined(with: .move(edge: .top)))
                 }
+                Text("Version \(currentVersion)")
+                    .font(.rounded(10))
+                    .foregroundStyle(.tertiary)
+                    .frame(maxWidth: .infinity)
             }
             .padding(14)
             .measuresPanelContent(for: .settings)
@@ -141,14 +171,15 @@ struct SettingsView: View {
                 .toggleStyle(.petSwitch)
             }
             .help("\(engine.pet.name)'s distress stops short of streaming tears and wailing")
-            SettingsRow("speaker.wave.2.fill", "Game sounds") {
-                Toggle("Game sounds", isOn: Binding(
+            SettingsRow("speaker.wave.2.fill", "Sounds") {
+                Toggle("Sounds", isOn: Binding(
                     get: { settings.soundsEnabled },
                     set: { settings.soundsEnabled = $0 }
                 ))
                 .labelsHidden()
                 .toggleStyle(.petSwitch)
             }
+            .help("Game effects and Mochi's little voice")
             SettingsRow("character.cursor.ibeam", "Name") {
                 TextField("Name", text: $name)
                     .textFieldStyle(.roundedBorder)
@@ -179,6 +210,41 @@ struct SettingsView: View {
         .card(padding: 4)
     }
 
+    /// One line under Re-centre: connection, saved reference, and what's
+    /// missing before Mochi can mirror posture.
+    private var recenterDetail: String {
+        let motion = engine.motion
+        func signed(_ value: Double) -> String { String(format: "%+.0f", value) }
+        if motion.connection != .connected {
+            return "AirPods not connected — connect them, then re-centre."
+        }
+        if let baseline = engine.currentBaseline {
+            let when = baseline.capturedAt.formatted(date: .abbreviated, time: .shortened)
+            return "Reference: pitch \(signed(baseline.pitch))°, roll \(signed(baseline.roll))° · saved \(when) · this screen setup"
+        }
+        return "No reference saved yet — set up to start mirroring."
+    }
+
+    /// The row pulses when something needs doing before Mochi can mirror:
+    /// AirPods out, or no reference saved for this screen setup yet.
+    private var recenterNeedsAttention: Bool {
+        engine.motion.isSupported && !motionDenied
+            && (engine.motion.connection != .connected || engine.currentBaseline == nil)
+    }
+
+    /// A compact AirPods glyph next to the Re-centre button: green and calm
+    /// when connected, coral and pulsing when it needs attention.
+    @ViewBuilder private var airpodsStatus: some View {
+        if engine.motion.isSupported, !motionDenied {
+            let connected = engine.motion.connection == .connected
+            Image(systemName: "airpods")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(connected ? Theme.accent : Color(Palette.coral))
+                .symbolEffect(.pulse, isActive: !connected)
+                .help(connected ? "AirPods connected" : "AirPods not connected")
+        }
+    }
+
     private var windDownBinding: Binding<Date> {
         Binding(
             get: {
@@ -205,6 +271,50 @@ struct SettingsView: View {
     private func resetEverything() {
         engine.resetAllData()
         name = engine.pet.name
+    }
+
+    private var currentVersion: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1"
+    }
+}
+
+/// Says a newer Posture Pet is waiting on the App Store, with what changed
+/// and a way through. Installing itself stays with the App Store.
+struct UpdateBanner: View {
+    let update: AppStoreUpdates.Info
+    let onUpdate: () -> Void
+    let onSkip: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 10) {
+                Image(systemName: "arrow.down.circle.fill")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Theme.accent)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Version \(update.version) is out")
+                        .font(.rounded(12.5, .semibold))
+                    Text("Waiting on the App Store")
+                        .font(.rounded(10.5))
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 8)
+                Button("Skip", action: onSkip)
+                    .buttonStyle(.pill(.plain))
+                    .help("Not this one; it'll ask again next version")
+                Button("Update", action: onUpdate)
+                    .buttonStyle(.pill(.prominent))
+            }
+            if let notes = update.notes {
+                Text(notes)
+                    .font(.rounded(11))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(5)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .card(padding: 12)
+        .help("Updates install through the App Store")
     }
 }
 
@@ -235,12 +345,16 @@ struct SettingsRow<Control: View>: View {
     let symbol: String
     let title: String
     var tint: Color = .secondary
+    /// Pulses the row's symbol when it needs attention (animated highlight
+    /// instead of a line of warning text).
+    var pulse = false
     @ViewBuilder let control: Control
 
-    init(_ symbol: String, _ title: String, tint: Color = .secondary, @ViewBuilder control: () -> Control) {
+    init(_ symbol: String, _ title: String, tint: Color = .secondary, pulse: Bool = false, @ViewBuilder control: () -> Control) {
         self.symbol = symbol
         self.title = title
         self.tint = tint
+        self.pulse = pulse
         self.control = control()
     }
 
@@ -250,6 +364,7 @@ struct SettingsRow<Control: View>: View {
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(tint)
                 .frame(width: 20)
+                .symbolEffect(.pulse.wholeSymbol, isActive: pulse)
             Text(title)
                 .font(.rounded(12.5))
                 .lineLimit(1)

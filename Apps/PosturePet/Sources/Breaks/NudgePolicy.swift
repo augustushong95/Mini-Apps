@@ -7,6 +7,9 @@ nonisolated enum NudgeKind: String, Sendable, Equatable {
     case posture
     /// "It's getting late — call it a day?"
     case windDown
+    /// Mochi says how it feels, on its own initiative. Never comes from the
+    /// nudge policy; it fills the pauses between policy nudges.
+    case mood
 }
 
 /// What the app knows right now that bears on nudging.
@@ -88,6 +91,8 @@ nonisolated enum NudgePolicy {
             }
             history.windDownCount += 1
             history.lastWindDown = context.now
+        case .mood:
+            break
         }
     }
 

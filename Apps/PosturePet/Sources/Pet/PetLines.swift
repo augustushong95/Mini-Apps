@@ -77,6 +77,7 @@ nonisolated enum PetLines {
         case .slumpStarted: ["Oof…", "Sinking…", "Uh-oh, slumping."]
         case .feltSick: ["Achoo!", "Feeling wobbly…"]
         case .dropped: ["Wheee!", "Nice spot!", "Landed!"]
+        case .wandering: ["Off I go…", "Roaming…", "This way!"]
         case .airPodsConnected: ["I can feel you!", "Hello, AirPods!"]
         case .airPodsDisconnected: ["Where'd you go?", "Hmm, no AirPods."]
         case .goodMorning: ["Good morning!", "Rise and shine!"]
@@ -90,6 +91,9 @@ nonisolated enum PetLines {
         case .breakInvite: ["I'm stiff… play with me?", "Break time!", "A quick game?", "Let's stretch!"]
         case .posture: ["Sit tall with me?", "Chin up!", "My leaf is drooping.", "Shoulders back?"]
         case .windDown: ["Call it a day?", "Bedtime soon?", "It's getting late."]
+        // Mood bubbles use the engine's current line instead; these are the
+        // fallback if one is built without a title.
+        case .mood: ["Hi there!", "How's it going?", "Just saying hi!"]
         }
     }
 

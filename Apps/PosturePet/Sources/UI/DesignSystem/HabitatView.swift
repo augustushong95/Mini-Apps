@@ -60,17 +60,38 @@ private struct Hills: View {
 }
 
 private struct Clouds: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     var body: some View {
         GeometryReader { proxy in
             let w = proxy.size.width
             let h = proxy.size.height
-            ZStack {
-                // In open sky: clear of the name, the chips and the speech bubble.
-                Cloud().frame(width: 58, height: 20).position(x: w * 0.16, y: h * 0.46)
-                Cloud().frame(width: 42, height: 15).position(x: w * 0.88, y: h * 0.6).opacity(0.8)
+            if reduceMotion {
+                staticClouds(width: w, height: h, drift: 0)
+            } else {
+                TimelineView(.animation(minimumInterval: 1.0 / 30)) { timeline in
+                    staticClouds(width: w, height: h, drift: timeline.date.timeIntervalSinceReferenceDate)
+                }
             }
         }
         .allowsHitTesting(false)
+    }
+
+    /// Two clouds drifting across the sky at their own speeds; each loops
+    /// back in from the left after leaving the right edge.
+    @ViewBuilder
+    private func staticClouds(width w: CGFloat, height h: CGFloat, drift t: TimeInterval) -> some View {
+        let x1 = w * (loop(t, period: 95) * 1.3 - 0.15)
+        let x2 = w * (loop(t + 40, period: 130) * 1.3 - 0.15)
+        ZStack {
+            Cloud().frame(width: 58, height: 20).position(x: x1, y: h * 0.46)
+            Cloud().frame(width: 42, height: 15).position(x: x2, y: h * 0.6).opacity(0.8)
+        }
+    }
+
+    /// Time as a 0…1 loop within `period` seconds.
+    private func loop(_ t: TimeInterval, period: TimeInterval) -> CGFloat {
+        CGFloat((t / period).truncatingRemainder(dividingBy: 1))
     }
 }
 
@@ -91,6 +112,9 @@ private struct Cloud: View {
 }
 
 private struct StarField: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// x, y and size of each star, then its twinkle rate and phase.
     private static let stars: [(CGFloat, CGFloat, CGFloat)] = [
         (0.08, 0.12, 2.2), (0.18, 0.3, 1.4), (0.27, 0.08, 1.8), (0.4, 0.22, 1.2), (0.52, 0.06, 2.0),
         (0.63, 0.28, 1.5), (0.72, 0.1, 2.4), (0.84, 0.24, 1.3), (0.93, 0.08, 1.8), (0.34, 0.38, 1.1),
@@ -99,21 +123,39 @@ private struct StarField: View {
 
     var body: some View {
         GeometryReader { proxy in
-            ZStack {
-                ForEach(Self.stars.indices, id: \.self) { index in
-                    let star = Self.stars[index]
-                    Circle()
-                        .fill(.white.opacity(0.85))
-                        .frame(width: star.2 * 1.4, height: star.2 * 1.4)
-                        .position(x: proxy.size.width * star.0, y: proxy.size.height * star.1)
+            if reduceMotion {
+                field(width: proxy.size.width, height: proxy.size.height, time: 0)
+            } else {
+                TimelineView(.animation(minimumInterval: 1.0 / 15)) { timeline in
+                    field(width: proxy.size.width, height: proxy.size.height, time: timeline.date.timeIntervalSinceReferenceDate)
                 }
-                Image(systemName: "moon.fill")
-                    .font(.system(size: 18))
-                    .foregroundStyle(Color(hex: 0xFFE9A8))
-                    .position(x: proxy.size.width * 0.86, y: proxy.size.height * 0.2)
             }
         }
         .allowsHitTesting(false)
+    }
+
+    /// Stars twinkling at their own rates; the moon's glow breathes slowly.
+    @ViewBuilder
+    private func field(width w: CGFloat, height h: CGFloat, time t: TimeInterval) -> some View {
+        ZStack {
+            ForEach(Self.stars.indices, id: \.self) { index in
+                let star = Self.stars[index]
+                let phase = Double(index) * 1.7
+                let rate = 0.6 + Double(index % 5) * 0.25
+                Circle()
+                    .fill(.white.opacity(0.25 + 0.6 * abs(sin(t * rate + phase))))
+                    .frame(width: star.2 * 1.4, height: star.2 * 1.4)
+                    .position(x: w * star.0, y: h * star.1)
+            }
+            Circle()
+                .fill(Color(hex: 0xFFE9A8).opacity(0.16 + 0.08 * abs(sin(t * 0.5))))
+                .frame(width: 34, height: 34)
+                .position(x: w * 0.86, y: h * 0.2)
+            Image(systemName: "moon.fill")
+                .font(.system(size: 18))
+                .foregroundStyle(Color(hex: 0xFFE9A8))
+                .position(x: w * 0.86, y: h * 0.2)
+        }
     }
 }
 

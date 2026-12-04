@@ -16,6 +16,9 @@ targets:
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.healthcare-fitness
         # Required by CMHeadphoneMotionManager; the app crashes without it.
         INFOPLIST_KEY_NSMotionUsageDescription: "Posture Pet reads your AirPods' head tilt to see how you're sitting and to steer games. Motion data stays on this Mac and is never saved."
+        # No custom encryption — standard Apple frameworks only. Answers the
+        # export-compliance question on each upload.
+        INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
     scheme:
       testTargets:
         - PosturePetTests

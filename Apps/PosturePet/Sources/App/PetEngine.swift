@@ -43,10 +43,15 @@ final class PetEngine {
     /// How strongly Mochi feels its mood right now (drives its pose, lines
     /// and idle acts).
     private(set) var feeling: Rung = .mild
+    /// Has the spirit to roam: content, or only a little stiff or aching.
+    /// Wandering means Mochi feels playful; it rests when it's struggling.
+    var hasEnergyToWander: Bool {
+        mood == .happy || (feeling == .mild && (mood == .tired || mood == .slumped))
+    }
     private(set) var pose = PetPose()
     private(set) var posture = PostureReading.unknown
     private(set) var today: DayRecord
-    private(set) var happiness = 100
+    private(set) var happiness = PetBrain.startingHappiness
     private(set) var streak = 0
     private(set) var breaks: BreakScheduler
     private(set) var pet: PetProfile
@@ -57,6 +62,11 @@ final class PetEngine {
     private(set) var line = ""
     /// No baseline yet for the current screens (a new monitor, say).
     private(set) var needsRecenter = false
+    /// The saved "sitting well" reference for the current screen setup, so
+    /// Settings and re-centring can show what Mochi measures against.
+    var currentBaseline: PostureBaseline? {
+        store.state.calibration.baseline(for: displayArrangement)
+    }
     private(set) var hasAnyBaseline = false
     private(set) var isOnboarded: Bool
     /// Best score per game (keyed by `ArcadeGame.rawValue`).

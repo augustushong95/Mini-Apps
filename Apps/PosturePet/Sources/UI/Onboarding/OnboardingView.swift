@@ -4,7 +4,7 @@ import SwiftUI
 struct OnboardingView: View {
     @Bindable var model: OnboardingModel
 
-    static let size = NSSize(width: 460, height: 560)
+    static let size = NSSize(width: 420, height: 510)
 
     var body: some View {
         VStack(spacing: 0) {
@@ -24,7 +24,7 @@ struct OnboardingView: View {
             .animation(Theme.Motion.spring, value: model.step)
         }
         .frame(width: Self.size.width, height: Self.size.height)
-        .background(PanelBackground())
+        .background(Color(Palette.panelSolid))
         .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.panel, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: Theme.Radius.panel, style: .continuous)
@@ -223,28 +223,81 @@ private struct CalibrateStep: View {
         if model.motion.authorization == .denied || model.motion.authorization == .restricted {
             return "Motion access is off. You can turn it on later in System Settings."
         }
+        if model.motion.connection == .disconnected {
+            return "AirPods disconnected — put them back in."
+        }
         return switch model.captureState {
         case .idle:
-            model.waitingForMotion
+            model.waiting
                 ? "Put your AirPods in."
                 : "Sit well and look at the middle of your screen."
         case .capturing: "Hold still for a moment…"
         case .success: "Got it! I'll mirror you from here."
-        case .failed: "You moved a little. Try again?"
+        case .failed:
+            model.waiting ? "The connection dropped. Put your AirPods back in." : "You moved a little. Try again?"
         }
     }
 
     var body: some View {
         StepLayout(title: model.recenterOnly ? "Re-centre" : "Show me how you sit", subtitle: subtitle) {
-            ZStack {
-                ProgressRing(progress: model.captureProgress, tint: Theme.accent, lineWidth: 6)
-                    .frame(width: 176, height: 176)
-                    .opacity(model.captureState == .capturing ? 1 : 0)
-                PetView(pose: pose)
-                    .frame(width: 150, height: 150)
+            if model.waiting {
+                // Side by side, never overlapping: the glyph asks for
+                // AirPods, the arrow points to a dimmed, waiting Mochi.
+                HStack(spacing: 14) {
+                    airpodsBadge
+                    Image(systemName: "arrow.right")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(.secondary)
+                        .symbolEffect(.pulse)
+                    PetView(pose: pose)
+                        .frame(width: 120, height: 120)
+                        .opacity(0.45)
+                }
+                .frame(height: 176)
+                .transition(.scale(scale: 0.8).combined(with: .opacity))
+            } else {
+                ZStack {
+                    ProgressRing(progress: model.captureProgress, tint: Theme.accent, lineWidth: 6)
+                        .frame(width: 176, height: 176)
+                        .opacity(model.captureState == .capturing ? 1 : 0)
+                    PetView(pose: pose)
+                        .frame(width: 150, height: 150)
+                    // Saved: the seal bounces in as a badge over Mochi.
+                    if model.captureState == .success {
+                        Image(systemName: "checkmark.seal.fill")
+                            .font(.system(size: 32))
+                            .foregroundStyle(Theme.accent)
+                            .offset(x: 58, y: -58)
+                            .transition(.scale(scale: 0.4).combined(with: .opacity))
+                            .symbolEffect(.bounce, value: model.captureState)
+                    }
+                }
+                .transition(.scale(scale: 0.8).combined(with: .opacity))
             }
         } content: {
-            EmptyView()
+            VStack(spacing: 8) {
+                // What Mochi measures against now (re-centring only), so you
+                // see what the new capture replaces.
+                if model.recenterOnly, let baseline = model.engine.currentBaseline,
+                   model.captureState != .success {
+                    Text("Current reference: pitch \(Self.signed(baseline.pitch))°, roll \(Self.signed(baseline.roll))° · saved \(baseline.capturedAt.formatted(date: .omitted, time: .shortened))")
+                        .font(.petCaption)
+                        .foregroundStyle(.secondary)
+                }
+                // Live head angles while streaming, so "sitting well" is
+                // something you can see, not guess at.
+                if !model.waiting, model.captureState == .idle || model.captureState == .capturing {
+                    HStack(spacing: 10) {
+                        angleChip(title: "Down", degrees: model.offsetDown, arrow: "arrow.down", warn: model.offsetDown > 12)
+                        angleChip(title: model.offsetRoll >= 0 ? "Right" : "Left", degrees: abs(model.offsetRoll), arrow: model.offsetRoll >= 0 ? "arrow.right" : "arrow.left", warn: abs(model.offsetRoll) > 8)
+                    }
+                }
+                if model.captureState == .success, let saved = model.engine.currentBaseline {
+                    Text("Saved: pitch \(Self.signed(saved.pitch))°, roll \(Self.signed(saved.roll))° · this screen setup")
+                        .font(.petCaption)
+                        .foregroundStyle(.secondary)
+                }
+            }
         } buttons: {
             switch model.captureState {
             case .idle, .capturing:
@@ -255,7 +308,7 @@ private struct CalibrateStep: View {
                 Button("I'm sitting well", action: model.capture)
                     .buttonStyle(.pill)
                     .keyboardShortcut(.defaultAction)
-                    .disabled(model.waitingForMotion || model.captureState == .capturing)
+                    .disabled(model.waiting || model.captureState == .capturing)
             case .failed:
                 Button("Try again", action: model.retryCapture)
                     .buttonStyle(.pill)
@@ -267,6 +320,48 @@ private struct CalibrateStep: View {
             }
         }
         .animation(Theme.Motion.spring, value: model.captureState)
+    }
+
+    /// A live head-angle readout: green inside the comfortable range, amber
+    /// outside it.
+    private func angleChip(title: String, degrees: Double, arrow: String, warn: Bool) -> some View {
+        HStack(spacing: 5) {
+            Image(systemName: arrow)
+                .font(.system(size: 11, weight: .bold))
+            Text("\(title) \(Self.signed(degrees))°")
+                .font(.rounded(13, .semibold))
+                .monospacedDigit()
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
+        .foregroundStyle(warn ? Color(Palette.coral) : Theme.accent)
+        .background {
+            Capsule()
+                .fill(warn ? Color(Palette.coral).opacity(0.25) : Theme.accent.opacity(0.25))
+            Capsule()
+                .stroke(warn ? Color(Palette.coral).opacity(0.6) : Theme.accent.opacity(0.6), lineWidth: 1)
+        }
+    }
+
+    /// The AirPods glyph in its halo, pulsing while it waits.
+    private var airpodsBadge: some View {
+        ZStack {
+            Circle()
+                .fill(Color(Palette.panelSolid))
+                .frame(width: 62, height: 62)
+            Circle()
+                .stroke(Theme.accent.opacity(0.4), lineWidth: 1)
+                .frame(width: 62, height: 62)
+            Image(systemName: "airpods.pro")
+                .font(.system(size: 28))
+                .foregroundStyle(Theme.accent)
+                .symbolEffect(.pulse)
+        }
+    }
+
+    /// A signed whole-degree number, always showing its sign.
+    private static func signed(_ value: Double) -> String {
+        String(format: "%+.0f", value)
     }
 }
 

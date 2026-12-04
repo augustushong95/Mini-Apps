@@ -54,6 +54,30 @@ struct ArcadeTests {
         #expect(game.score > 0)
     }
 
+    @Test func aThornHitCostsDewdrops() {
+        // Some seed has a thorn collision in the first 60 s; the score must
+        // drop by a quarter of what was gathered at that moment.
+        var sawLoss = false
+        for seed in UInt64(0)..<400 {
+            var game = LeafGlide(seed: seed, stage: .sprout)
+            var previous = 0
+            var t = 0.0
+            while t < 60 {
+                game.step(dt: step, input: GameInput())
+                if game.score < previous {
+                    #expect(previous - game.score == max(1, Int((Double(previous) * 0.25).rounded())),
+                            "seed \(seed) lost the wrong amount")
+                    sawLoss = true
+                    break
+                }
+                previous = game.score
+                t += step
+            }
+            if sawLoss { break }
+        }
+        #expect(sawLoss, "No seed had a thorn collision to test the penalty")
+    }
+
     @Test func puddleHopOnlyHopsFromTheGround() {
         var game = PuddleHop(seed: 9, stage: .sprout)
         game.step(dt: step, input: GameInput(hop: true))

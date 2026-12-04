@@ -144,6 +144,8 @@ nonisolated enum PetAct: String, CaseIterable, Sendable {
     case phew, relievedSmile, bigRelief, happyTears
     // Pure joy
     case jumpForJoy, partyDance, rainbow
+    // Wandering around the desktop
+    case waddle, inchworm
 
     var script: ActScript {
         let up = CGVector(dx: 0, dy: 1)
@@ -501,6 +503,25 @@ nonisolated enum PetAct: String, CaseIterable, Sendable {
                              motions: [Timed(0, .float(height: 0.06, duration: 2.8))],
                              effects: [Timed(0.2, .rainbow), Timed(1.2, .hearts)],
                              cooldown: 60)
+
+        // MARK: Wandering
+
+        /// Scooting sideways, rocking like it's walking — slow, wide swings,
+        /// so the waddle really reads as waddling. The rock outlasts the
+        /// 3.2 s window move it accompanies, so Mochi keeps wobbling right
+        /// up to the last step instead of sliding out the ending.
+        case .waddle:
+            return ActScript(duration: 3.2,
+                             faces: [Timed(0, PetFace(mouth: .smile))],
+                             motions: [Timed(0, .rock(angle: 15, swings: 8, duration: 3.3))])
+        /// Crawling up or down like an inchworm: squash, stretch, squash.
+        case .inchworm:
+            return ActScript(duration: 2.0,
+                             faces: [Timed(0, PetFace(openness: 0.8, mouth: .flat))],
+                             motions: [Timed(0, .sink(depth: 0.14, hold: 0.2)),
+                                       Timed(0.55, .stretchTall(amount: 0.12, hold: 0.15)),
+                                       Timed(1.05, .sink(depth: 0.12, hold: 0.15)),
+                                       Timed(1.6, .stretchTall(amount: 0.1, hold: 0))])
         }
     }
 }

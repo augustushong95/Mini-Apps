@@ -43,6 +43,8 @@ final class GameSession {
     private(set) var sim: any GameSimulation
     /// Seconds since the session began, for ambient animation.
     private(set) var time: Double = 0
+    /// When the last hit landed, so the view can shake the screen.
+    private(set) var lastHitAt: Double?
     private(set) var usesHead: Bool
     /// 0…1 through the current range-check step.
     private(set) var stepProgress: Double = 0
@@ -186,7 +188,9 @@ final class GameSession {
             for event in sim.events {
                 switch event {
                 case .collect: sounds.play(.collect)
-                case .hit: sounds.play(.hit)
+                case .hit:
+                    sounds.play(.hit)
+                    lastHitAt = time
                 case .hop: sounds.play(.hop)
                 }
             }

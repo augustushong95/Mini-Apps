@@ -46,9 +46,10 @@ enum PetCanvasRenderer {
         sproutCtx.fill(Path(sprout.leaves), with: .color(Color(Palette.leaf.mixed(with: Palette.leafWilted, wilt))))
         sproutCtx.stroke(Path(sprout.veins), with: .color(Color(Palette.leafVein).opacity(0.9)),
                          style: StrokeStyle(lineWidth: sprout.veinWidth, lineCap: .round, lineJoin: .round))
-        if let bud = sprout.bud { sproutCtx.fill(Path(bud), with: .color(Color(Palette.bud))) }
-        if let petals = sprout.petals { sproutCtx.fill(Path(petals), with: .color(Color(Palette.petal))) }
+        if let bud = sprout.bud { sproutCtx.fill(Path(bud), with: .color(Color(Palette.bud).opacity(sprout.budPale ? 0.55 : 1))) }
+        if let petals = sprout.petals { sproutCtx.fill(Path(petals), with: .color(Color(sprout.golden ? Palette.petalGold : Palette.petal))) }
         if let center = sprout.flowerCenter { sproutCtx.fill(Path(center), with: .color(Color(Palette.petalCenter))) }
+        if let sparkles = sprout.sparkles { sproutCtx.fill(Path(sparkles), with: .color(Color(Palette.sparkle))) }
 
         // Body: base colour, soft top light, low shade, outline, gloss.
         let tints = Palette.body(paleness: pose.paleness, gloom: pose.gloom, flush: pose.flush)

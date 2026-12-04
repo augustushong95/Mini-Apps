@@ -4,7 +4,7 @@ Three small macOS menu bar apps, each shipped separately on the Mac App Store.
 
 | App | Folder | Status |
 | --- | --- | --- |
-| Posture Pet | [Apps/PosturePet](Apps/PosturePet) | v1 in development; see [NOTES.md](Apps/PosturePet/NOTES.md) |
+| Posture Pet | [Apps/PosturePet](Apps/PosturePet) | v1.0.0 in App Review; see [NOTES.md](Apps/PosturePet/NOTES.md) |
 | Screenshot Redactor | [Apps/ScreenshotRedactor](Apps/ScreenshotRedactor) | v1 in development; see [NOTES.md](Apps/ScreenshotRedactor/NOTES.md) |
 
 ## Getting started
